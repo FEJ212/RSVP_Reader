@@ -26,6 +26,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     desktop-file-utils \
     xdg-utils \
     libfuse2 \
+    rpm \
     && rm -rf /var/lib/apt/lists/*
 
 RUN rustup component add clippy rustfmt

@@ -97,7 +97,11 @@ export function ReaderView({
   const [totalPages, setTotalPages] = useState(1);
 
   const pendingScrollTargetRef = useRef<WordAnchor | null>(null);
-  const pendingHashTargetRef = useRef<string | null>(null);
+  const pendingHashTargetRef = useRef<{
+    spineIndex: number;
+    hash: string;
+  } | null>(null);
+  const pendingJumpToLastPageRef = useRef<boolean>(false);
   const lastAppliedExternalAnchorRef = useRef<WordAnchor | null>(null);
   const progressTimerRef = useRef<number | null>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
@@ -264,7 +268,41 @@ export function ReaderView({
           Math.round((content.scrollWidth + PAGINATED_GAP_PX) / stride)
         );
         setTotalPages(pages);
-        setCurrentPage((prev) => Math.min(prev, pages - 1));
+        if (pendingJumpToLastPageRef.current) {
+          pendingJumpToLastPageRef.current = false;
+          const lastIdx = pages - 1;
+          setCurrentPage(lastIdx);
+          const pageStartX = lastIdx * stride;
+          const contentRect = content.getBoundingClientRect();
+          const words = content.querySelectorAll<HTMLElement>("[data-w]");
+          let saved = false;
+          for (const el of words) {
+            const relX = el.getBoundingClientRect().left - contentRect.left;
+            if (relX >= pageStartX - 2) {
+              const w = Number(el.dataset.w ?? 0);
+              const token = tokenized.tokens[w];
+              scheduleProgressSave({
+                spineIndex,
+                wordIndex: w,
+                charOffset: token?.charOffset ?? 0,
+              });
+              saved = true;
+              break;
+            }
+          }
+          if (!saved) {
+            const lastTok = tokenized.tokens[tokenized.tokens.length - 1];
+            if (lastTok) {
+              scheduleProgressSave({
+                spineIndex,
+                wordIndex: lastTok.wordIndex,
+                charOffset: lastTok.charOffset,
+              });
+            }
+          }
+        } else {
+          setCurrentPage((prev) => Math.min(prev, pages - 1));
+        }
       });
     });
 
@@ -276,8 +314,61 @@ export function ReaderView({
     readerSettings.viewMode,
     readerSettings.fontSizePx,
     viewportWidth,
-    tokenized?.annotatedHtml,
+    tokenized,
+    spineIndex,
+    scheduleProgressSave,
   ]);
+
+  const findAnchorElement = useCallback(
+    (host: HTMLElement, hash: string): HTMLElement | null => {
+      const escaped = CSS.escape(hash);
+      return (
+        host.querySelector<HTMLElement>(`[id="${escaped}"]`) ??
+        host.querySelector<HTMLElement>(`a[name="${escaped}"]`)
+      );
+    },
+    []
+  );
+
+  const saveWordProgressForElement = useCallback(
+    (host: HTMLElement, targetEl: HTMLElement, targetSpine: number) => {
+      if (!tokenized) return;
+      const directWord =
+        targetEl.matches("[data-w]")
+          ? targetEl
+          : targetEl.querySelector<HTMLElement>("[data-w]");
+      if (directWord) {
+        const w = Number(directWord.dataset.w ?? 0);
+        const token = tokenized.tokens[w];
+        scheduleProgressSave({
+          spineIndex: targetSpine,
+          wordIndex: w,
+          charOffset: token?.charOffset ?? 0,
+        });
+        return;
+      }
+      const targetTop = targetEl.getBoundingClientRect().top;
+      const words = host.querySelectorAll<HTMLElement>("[data-w]");
+      for (const el of words) {
+        if (el.getBoundingClientRect().top >= targetTop - 4) {
+          const w = Number(el.dataset.w ?? 0);
+          const token = tokenized.tokens[w];
+          scheduleProgressSave({
+            spineIndex: targetSpine,
+            wordIndex: w,
+            charOffset: token?.charOffset ?? 0,
+          });
+          return;
+        }
+      }
+      scheduleProgressSave({
+        spineIndex: targetSpine,
+        wordIndex: 0,
+        charOffset: 0,
+      });
+    },
+    [tokenized, scheduleProgressSave]
+  );
 
   // Apply word highlight class & navigate to pending target anchor
   useEffect(() => {
@@ -285,7 +376,15 @@ export function ReaderView({
       readerSettings.viewMode === "paginated"
         ? paginatedContentRef.current
         : scrollContainerRef.current;
-    if (!host || !tokenized) return;
+    if (
+      loading ||
+      !host ||
+      !tokenized ||
+      !chapter ||
+      chapter.spineIndex !== spineIndex
+    ) {
+      return;
+    }
 
     host
       .querySelectorAll(".word-highlighted")
@@ -300,26 +399,42 @@ export function ReaderView({
       }
     }
 
+    let raf1 = 0;
+    let raf2 = 0;
+
     const pendingHash = pendingHashTargetRef.current;
     if (pendingHash) {
       pendingHashTargetRef.current = null;
-      const hashEl = host.querySelector<HTMLElement>(
-        `[id="${CSS.escape(pendingHash)}"]`
-      );
-      if (hashEl) {
-        if (readerSettings.viewMode === "scroll") {
-          hashEl.scrollIntoView({ behavior: "smooth", block: "start" });
-        } else if (paginatedContentRef.current) {
-          requestAnimationFrame(() => {
-            const contentRect =
-              paginatedContentRef.current?.getBoundingClientRect();
-            const hashRect = hashEl.getBoundingClientRect();
-            if (contentRect) {
-              const stride = viewportWidth + PAGINATED_GAP_PX;
-              const relX = hashRect.left - contentRect.left;
-              setCurrentPage(Math.max(0, Math.floor(relX / stride)));
-            }
-          });
+      if (pendingHash.spineIndex === spineIndex) {
+        const hashEl = findAnchorElement(host, pendingHash.hash);
+        if (hashEl) {
+          if (readerSettings.viewMode === "scroll") {
+            hashEl.scrollIntoView({ behavior: "auto", block: "start" });
+            saveWordProgressForElement(host, hashEl, spineIndex);
+          } else if (paginatedContentRef.current) {
+            raf1 = requestAnimationFrame(() => {
+              raf2 = requestAnimationFrame(() => {
+                const content = paginatedContentRef.current;
+                if (!content) return;
+                const contentRect = content.getBoundingClientRect();
+                const hashRect = hashEl.getBoundingClientRect();
+                const stride = viewportWidth + PAGINATED_GAP_PX;
+                const pages = Math.max(
+                  1,
+                  Math.round((content.scrollWidth + PAGINATED_GAP_PX) / stride)
+                );
+                const relX = hashRect.left - contentRect.left;
+                const page = Math.max(
+                  0,
+                  Math.min(pages - 1, Math.floor(relX / stride))
+                );
+                setCurrentPage(page);
+                saveWordProgressForElement(content, hashEl, spineIndex);
+              });
+            });
+          }
+        } else {
+          scheduleProgressSave({ spineIndex, wordIndex: 0, charOffset: 0 });
         }
       }
     }
@@ -334,26 +449,44 @@ export function ReaderView({
         if (readerSettings.viewMode === "scroll") {
           targetEl.scrollIntoView({ behavior: "smooth", block: "center" });
         } else if (paginatedContentRef.current) {
-          requestAnimationFrame(() => {
-            const contentRect =
-              paginatedContentRef.current?.getBoundingClientRect();
-            const wordRect = targetEl.getBoundingClientRect();
-            if (contentRect) {
+          raf1 = requestAnimationFrame(() => {
+            raf2 = requestAnimationFrame(() => {
+              const content = paginatedContentRef.current;
+              if (!content) return;
+              const contentRect = content.getBoundingClientRect();
+              const wordRect = targetEl.getBoundingClientRect();
               const stride = viewportWidth + PAGINATED_GAP_PX;
+              const pages = Math.max(
+                1,
+                Math.round((content.scrollWidth + PAGINATED_GAP_PX) / stride)
+              );
               const relX = wordRect.left - contentRect.left;
-              const page = Math.max(0, Math.floor(relX / stride));
+              const page = Math.max(
+                0,
+                Math.min(pages - 1, Math.floor(relX / stride))
+              );
               setCurrentPage(page);
-            }
+            });
           });
         }
       }
     }
+
+    return () => {
+      cancelAnimationFrame(raf1);
+      cancelAnimationFrame(raf2);
+    };
   }, [
+    loading,
+    chapter,
     tokenized,
     effectiveHighlight,
     spineIndex,
     readerSettings.viewMode,
     viewportWidth,
+    findAnchorElement,
+    saveWordProgressForElement,
+    scheduleProgressSave,
   ]);
 
   // Track scroll progress in Scroll mode (never prematurely auto-completes; user clicks Finish book)
@@ -408,26 +541,97 @@ export function ReaderView({
   );
 
   const goToChapter = useCallback(
-    (nextSpine: number) => {
+    (
+      nextSpine: number,
+      options?: { jumpToLastPage?: boolean; hash?: string | null }
+    ) => {
       if (!structure) return;
       const clamped = Math.max(
         0,
         Math.min(nextSpine, structure.chapters.length - 1)
       );
-      setSpineIndex(clamped);
-      setCurrentPage(0);
+      const jumpToLastPage = Boolean(options?.jumpToLastPage);
+      const cleanHash =
+        options?.hash && options.hash.trim().length > 0
+          ? options.hash.trim()
+          : null;
+
+      // Always clear stale pending navigation targets so previous hyperlinks never bleed
+      pendingScrollTargetRef.current = null;
+      pendingJumpToLastPageRef.current = jumpToLastPage;
       setSelectedAnchor(null);
       setTocOpen(false);
+
+      // Navigating within the already-loaded chapter (e.g. TOC / hyperlink to #hash or chapter top)
+      if (clamped === spineIndex && chapter && chapter.spineIndex === clamped) {
+        pendingHashTargetRef.current = null;
+        const host =
+          readerSettings.viewMode === "paginated"
+            ? paginatedContentRef.current
+            : scrollContainerRef.current;
+
+        if (cleanHash && host) {
+          const hashEl = findAnchorElement(host, cleanHash);
+          if (hashEl) {
+            if (readerSettings.viewMode === "scroll") {
+              hashEl.scrollIntoView({ behavior: "smooth", block: "start" });
+            } else if (paginatedContentRef.current) {
+              const contentRect =
+                paginatedContentRef.current.getBoundingClientRect();
+              const hashRect = hashEl.getBoundingClientRect();
+              const stride = viewportWidth + PAGINATED_GAP_PX;
+              const relX = hashRect.left - contentRect.left;
+              const page = Math.max(
+                0,
+                Math.min(totalPages - 1, Math.floor(relX / stride))
+              );
+              setCurrentPage(page);
+            }
+            saveWordProgressForElement(host, hashEl, clamped);
+            return;
+          }
+        }
+
+        // Same chapter without hash (or hash missing): reset cleanly to the very start
+        setCurrentPage(0);
+        if (scrollContainerRef.current) {
+          scrollContainerRef.current.scrollTop = 0;
+        }
+        scheduleProgressSave({
+          spineIndex: clamped,
+          wordIndex: 0,
+          charOffset: 0,
+        });
+        return;
+      }
+
+      pendingHashTargetRef.current = cleanHash
+        ? { spineIndex: clamped, hash: cleanHash }
+        : null;
+      setSpineIndex(clamped);
+      setCurrentPage(0);
       if (scrollContainerRef.current) {
         scrollContainerRef.current.scrollTop = 0;
       }
-      scheduleProgressSave({
-        spineIndex: clamped,
-        wordIndex: 0,
-        charOffset: 0,
-      });
+      if (!jumpToLastPage && !cleanHash) {
+        scheduleProgressSave({
+          spineIndex: clamped,
+          wordIndex: 0,
+          charOffset: 0,
+        });
+      }
     },
-    [structure, scheduleProgressSave]
+    [
+      structure,
+      spineIndex,
+      chapter,
+      readerSettings.viewMode,
+      viewportWidth,
+      totalPages,
+      findAnchorElement,
+      saveWordProgressForElement,
+      scheduleProgressSave,
+    ]
   );
 
   const handleFinishBook = useCallback(() => {
@@ -467,7 +671,8 @@ export function ReaderView({
       setCurrentPage(prev);
       savePaginatedPosition(prev);
     } else if (spineIndex > 0) {
-      goToChapter(spineIndex - 1);
+      // Going backward across a chapter boundary lands on the LAST page of the previous chapter
+      goToChapter(spineIndex - 1, { jumpToLastPage: true });
     }
   }, [currentPage, savePaginatedPosition, spineIndex, goToChapter]);
 
@@ -532,33 +737,7 @@ export function ReaderView({
       if (targetSpineAttr !== null) {
         const targetSpine = Number(targetSpineAttr);
         if (Number.isFinite(targetSpine)) {
-          if (targetHash) {
-            pendingHashTargetRef.current = targetHash;
-          }
-          if (targetSpine === spineIndex && targetHash) {
-            const host =
-              readerSettings.viewMode === "paginated"
-                ? paginatedContentRef.current
-                : scrollContainerRef.current;
-            const hashEl = host?.querySelector<HTMLElement>(
-              `[id="${CSS.escape(targetHash)}"]`
-            );
-            if (hashEl) {
-              pendingHashTargetRef.current = null;
-              if (readerSettings.viewMode === "scroll") {
-                hashEl.scrollIntoView({ behavior: "smooth", block: "start" });
-              } else if (paginatedContentRef.current) {
-                const contentRect =
-                  paginatedContentRef.current.getBoundingClientRect();
-                const hashRect = hashEl.getBoundingClientRect();
-                const stride = viewportWidth + PAGINATED_GAP_PX;
-                const relX = hashRect.left - contentRect.left;
-                setCurrentPage(Math.max(0, Math.floor(relX / stride)));
-              }
-            }
-          } else {
-            goToChapter(targetSpine);
-          }
+          goToChapter(targetSpine, { hash: targetHash });
         }
       }
       return;
@@ -658,7 +837,8 @@ export function ReaderView({
     }
   };
 
-  // Horizontal touch swipe in Scroll mode to jump between chapters (great for short chapters on mobile)
+  // Horizontal touch swipe in Scroll mode to jump chapters ONLY when at the bottom/top edge
+  // (also automatically satisfied when a chapter is shorter than the viewport).
   const handleScrollTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
     if (pickWordMode || e.touches.length !== 1) return;
     const touch = e.touches[0];
@@ -671,16 +851,24 @@ export function ReaderView({
     const touch = e.changedTouches[0];
     const start = scrollTouchStartRef.current;
     scrollTouchStartRef.current = null;
-    if (!touch || !structure) return;
+    const pane = scrollContainerRef.current;
+    if (!touch || !structure || !pane) return;
 
     const dx = touch.clientX - start.x;
     const dy = touch.clientY - start.y;
-    if (Math.abs(dx) >= 56 && Math.abs(dx) > Math.abs(dy) * 1.6) {
-      if (dx < 0 && spineIndex < structure.chapters.length - 1) {
-        goToChapter(spineIndex + 1);
-      } else if (dx > 0 && spineIndex > 0) {
-        goToChapter(spineIndex - 1);
-      }
+    if (Math.abs(dx) < 56 || Math.abs(dx) <= Math.abs(dy) * 1.6) {
+      return;
+    }
+
+    const edgeThresholdPx = 64;
+    const isNearBottom =
+      pane.scrollTop + pane.clientHeight >= pane.scrollHeight - edgeThresholdPx;
+    const isNearTop = pane.scrollTop <= edgeThresholdPx;
+
+    if (dx < 0 && isNearBottom && spineIndex < structure.chapters.length - 1) {
+      goToChapter(spineIndex + 1);
+    } else if (dx > 0 && isNearTop && spineIndex > 0) {
+      goToChapter(spineIndex - 1);
     }
   };
 
@@ -893,12 +1081,19 @@ export function ReaderView({
                 {structure.toc.map((item, idx) => {
                   const chSummary = structure.chapters[item.spineIndex];
                   const isActive = item.spineIndex === spineIndex;
+                  const hashIdx = item.href.indexOf("#");
+                  const rawHash =
+                    hashIdx >= 0 ? item.href.slice(hashIdx + 1) : null;
+                  const tocHash =
+                    rawHash && !rawHash.startsWith("spine-") ? rawHash : null;
                   return (
                     <li key={`${item.spineIndex}-${idx}`}>
                       <button
                         type="button"
                         className={`toc-item ${isActive ? "active" : ""}`}
-                        onClick={() => goToChapter(item.spineIndex)}
+                        onClick={() =>
+                          goToChapter(item.spineIndex, { hash: tocHash })
+                        }
                       >
                         <span className="toc-item-title">{item.title}</span>
                         {chSummary && (

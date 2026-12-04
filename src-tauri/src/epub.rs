@@ -248,7 +248,7 @@ pub fn sanitize_epub_xhtml(raw_html: &str) -> String {
     ]);
 
     let mut tag_attributes: HashMap<&str, HashSet<&str>> = HashMap::new();
-    tag_attributes.insert("a", HashSet::from(["href", "title", "id"]));
+    tag_attributes.insert("a", HashSet::from(["href", "title", "id", "name"]));
     tag_attributes.insert("img", HashSet::from(["src", "alt", "title", "width", "height"]));
     tag_attributes.insert("td", HashSet::from(["colspan", "rowspan"]));
     tag_attributes.insert("th", HashSet::from(["colspan", "rowspan", "scope"]));
@@ -1602,7 +1602,7 @@ mod tests {
             </package>"#;
 
         let toc_page = br#"<html><body><p><a href="ch1.xhtml#start">Go to Chapter 1</a></p></body></html>"#;
-        let ch1 = br#"<html><body><h1 id="start">Chapter 1</h1><p>Body text.</p></body></html>"#;
+        let ch1 = br#"<html><body><a name="legacy_anchor"></a><h1 id="start">Chapter 1</h1><p>Body text.</p></body></html>"#;
 
         let entries: Vec<(&str, &[u8])> = vec![
             ("META-INF/container.xml", container),
@@ -1614,5 +1614,8 @@ mod tests {
         let loaded = load_epub_chapter_from_reader(build_test_epub(&entries), 0).unwrap();
         assert!(loaded.sanitized_html.contains("data-epub-spine=\"1\""));
         assert!(loaded.sanitized_html.contains("data-epub-hash=\"start\""));
+
+        let loaded_ch1 = load_epub_chapter_from_reader(build_test_epub(&entries), 1).unwrap();
+        assert!(loaded_ch1.sanitized_html.contains("name=\"legacy_anchor\""));
     }
 }

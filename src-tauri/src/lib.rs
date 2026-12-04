@@ -333,6 +333,18 @@ pub fn run() {
     #[cfg(target_os = "android")]
     let builder = builder.plugin(tauri_plugin_android_fs::init());
 
+    #[cfg(target_os = "linux")]
+    let builder = builder.setup(|app| {
+        use tauri::Manager;
+        if let (Some(window), Some(icon)) = (
+            app.get_webview_window("main"),
+            app.default_window_icon().cloned(),
+        ) {
+            let _ = window.set_icon(icon);
+        }
+        Ok(())
+    });
+
     builder
         .invoke_handler(tauri::generate_handler![
             commands::health_check,

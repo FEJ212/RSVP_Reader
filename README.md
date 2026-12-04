@@ -170,7 +170,7 @@ Aby přechod ze zvoleného slova do RSVP a návrat zpět se zvýrazněním posle
 | **ADR-005** | Jazyk uživatelského rozhraní (i18n) | **Schváleno** | Plná i18n architektura připravená na více jazyků. Výchozí jazyk **angličtina (`en`)**, s možností přepnout na **češtinu (`cs`)** v nastavení. |
 | **ADR-006** | Identifikace knih | **Schváleno** | Identifikace knih podle obsahového hashe **SHA-256** (odolnost proti přejmenování a přesunu souboru). |
 | **ADR-007** | Uživatelská editace metadat a obálek | **Schváleno** | Neinvazivní override metadat (název, autor) a vlastního obrázku přebalu uložený v `.rsvpreader/` bez modifikace zdrojového `.epub`. |
-| **ADR-008** | Vývojové a buildovací prostředí | **Schváleno** *(Windows odloženo)* | Vývoj (React/Vite + Rust testy/checky) i sestavování nativních binárek pro **Linux** a **Android** běží izolovaně přes **Docker Compose** (bez instalace Node/Rust/Android SDK na host PC); výsledné binárky se spouštějí nativně. Strategie buildu pro **Windows** (GitHub Actions vs. cross-compile) bude zvolena těsně před potřebou Windows buildu. |
+| **ADR-008** | Vývojové a buildovací prostředí | **Schváleno** | Vývoj (React/Vite + Rust testy/checky) i lokální sestavování nativních balíčků pro **Linux** (`.AppImage`, `.rpm`, binárka) a **Android** (`.apk` podepsané stálým lokálním keystorem mimo Git v `~/.config/rsvpreader-signing/`) běží izolovaně přes **Docker Compose** (bez instalace Node/Rust/Android SDK na host PC). Multiplatformní produkční sestavení pro **Windows** (`.exe` NSIS + `.msi`), Linux a Android i publikace do **GitHub Releases** zajišťuje **GitHub Actions** (`.github/workflows/release.yml`, spouštěné tagem `v*` nebo ručně). Google Play Store pro Android je plánován do budoucna po delším testování. |
 
 ---
 
@@ -191,10 +191,13 @@ docker compose run --rm frontend npm run build
 docker compose --profile tools run --rm tauri cargo test
 docker compose --profile tools run --rm tauri cargo clippy --all-targets
 
-# Nativní Linux binárka + .AppImage (výstup v releases/linux/)
-docker compose --profile tools run --rm tauri bash -c "cd /app && APPIMAGE_EXTRACT_AND_RUN=1 npx tauri build --bundles appimage"
+# Nativní Linux binárka + .AppImage + .rpm (výstup v releases/linux/)
+docker compose --profile tools run --rm tauri bash -c "cd /app && APPIMAGE_EXTRACT_AND_RUN=1 npx tauri build --bundles appimage,rpm"
 
-# Android instalovatelné .apk (výstup v releases/android/)
+# Instalace Linux ikony a .desktop souboru do ~/.local/share (KDE/GNOME Wayland taskbar ikona)
+./scripts/install-linux-desktop-entry.sh
+
+# Android instalovatelné .apk (výstup v releases/android/, podepisováno lokálním keystorem ~/.config/rsvpreader-signing/)
 docker compose --profile android run --rm android bash -c "cd /app && npx tauri android build --apk --target aarch64"
 ```
 
@@ -213,11 +216,11 @@ docker compose --profile android run --rm android bash -c "cd /app && npx tauri 
 
 ## 9. Aktuální stav vývoje a další kroky
 
-- **Stav**: **Fáze 5 (Linux + Android) dokončena** — sestavena nativní Linux binárka i `.AppImage` (`releases/linux/RSVPreader_0.1.0_amd64.AppImage`), implementována plná integrace **Android SAF** (`tauri-plugin-android-fs` v `src-tauri/src/android_library.rs` s trvalými oprávněními ke složce), přidán úvodní dialog pro výběr výchozí EPUB složky při prvním spuštění (`FolderSetupModal.tsx`), připraven izolovaný Android Docker build profil (`docker/Dockerfile.android`) a sestaveno instalovatelné Android `.apk` (`releases/android/`).
+- **Stav**: **Fáze 5 kompletní (Linux + Android + Windows CI/CD)** — sestaveny nativní Linux balíčky (`.AppImage`, `.rpm`, binárka v `releases/linux/`) vč. pomocného skriptu pro Wayland/KDE taskbar ikonu (`scripts/install-linux-desktop-entry.sh`), Android `.apk` podepsané stálým lokálním keystorem (`~/.config/rsvpreader-signing/release.keystore`), a připraven GitHub Actions workflow (`.github/workflows/release.yml`) pro automatické Windows (`.exe` NSIS + `.msi`), Linux a Android buildy a publikaci do **GitHub Releases**.
 - **Další kroky**:
-  1. Po schválení commitnout a pushnout Fázi 5 (vč. `Dockerfile.android`, SAF integrace a `FolderSetupModal`; binárky v `releases/` jsou v `.gitignore`).
-  2. Otestovat nativní Linux `.AppImage` a Android `.apk` na reálných `.epub` souborech a případně doladit detaily.
-  3. Až bude potřeba, zvolit a realizovat strategii pro **Windows** build (např. GitHub Actions).
+  1. Po schválení commitnout a pushnout změny (vč. `.github/workflows/release.yml`, `scripts/install-linux-desktop-entry.sh` a `src-tauri/icons/icon.ico`).
+  2. (Volitelně) Vytvořit a pushnout první release tag `v0.1.0` pro automatický Windows + Linux + Android build na GitHub Releases (a případně vložit Android keystore do GitHub Secrets).
+  3. Po delším reálném testování zvážit publikaci Android verze na Google Play Store (pro odstranění úvodní Play Protect obrazovky).
 
 ---
 
@@ -239,3 +242,5 @@ docker compose --profile android run --rm android bash -c "cd /app && npx tauri 
 | 2026-12-04 | Oddělené chování pro desktop vs. mobil ve čtečce: na desktopu lze kliknout přímo na slovo pro okamžitý start RSVP + scrollování šipkami `↑`/`↓` (`PageUp`/`PageDown`); na mobilu/dotyku zůstává zamčený výběr slov s dvoukrokovým potvrzením po stisku RSVP. | `src/components/ReaderView.tsx`, `src/styles/theme.css`, `src/i18n/{en,cs}.ts`, `README.md` | Doladění desktop a mobilní ergonomie v rámci Fáze 4. |
 | 2026-12-04 | Dokončena Fáze 5 (Linux + Android): přidán úvodní dialog výběru výchozí EPUB složky (`FolderSetupModal.tsx`), sestavena nativní Linux binárka a `.AppImage`, přidána plná podpora Android SAF (`tauri-plugin-android-fs`, `android_library.rs`), vytvořen `docker/Dockerfile.android` a sestaveno instalovatelné Android `.apk`. | `src/components/FolderSetupModal.tsx`, `src/App.tsx`, `src/services/backend.ts`, `src/i18n/{en,cs}.ts`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, `src-tauri/src/{epub,lib,android_library}.rs`, `src-tauri/gen/android/*`, `docker/{Dockerfile.tauri,Dockerfile.android}`, `compose.yaml`, `package.json`, `.gitignore`, `README.md` | Realizace schválené Fáze 5 (ADR-003, ADR-008). |
 | 2026-12-04 | Opravy a vylepšení po reálném testování Linux binárky a Android APK: interní EPUB hyperlinky (`data-epub-spine`/`data-epub-hash`) bez reloadu do knihovny; bezpečné smazání knihy s potvrzením v `MetadataModal` (Linux + Android SAF); oprava dvojitého kliku / přeskočení slova po zavření obrázku v RSVP; Android system-bar safe-area insets v `MainActivity.kt` (hlavička se nepřekrývá s hodinami); horizontální swipe mezi kapitolami ve Scroll módu; čistá mobilní spodní lišta čtečky bez desktop nápovědy; vycentrování přebalů v poměru 2:3 (`object-fit: contain`); odstranění zaseklého modrého focus rámečku nad modalem; nová aplikace ikona „R s červenou tečkou“ pro Linux i Android adaptive launcher. | `assets/icon.svg`, `src-tauri/icons/*`, `src-tauri/src/{epub,state,library,android_library,lib}.rs`, `src-tauri/gen/android/app/src/main/{java/com/fej212/rsvpreader/MainActivity.kt,res/**}`, `src/components/{ReaderView,RsvpView,MetadataModal,LibraryView}.tsx`, `src/services/backend.ts`, `src/i18n/{en,cs}.ts`, `src/App.tsx`, `src/styles/theme.css`, `README.md` | Zapracování všech 10 bodů zpětné vazby z testování na Linuxu a Androidu. |
+| 2026-12-05 | Poslední UX doladění a příprava Windows/GitHub Releases: návrat na předchozí kapitolu v Paginated režimu skočí na její **poslední** stránku; horizontální swipe ve Scroll režimu přepíná kapitolu pouze na začátku/konci kapitoly (tolerance `64px`); přidán skript `scripts/install-linux-desktop-entry.sh` a RPM build (`docker/Dockerfile.tauri`) pro opravu ikony na KDE/Wayland liště; vygenerována Windows ikona `src-tauri/icons/icon.ico`; založen stálý lokální Android keystore mimo Git (`~/.config/rsvpreader-signing/release.keystore`); přidán GitHub Actions workflow `.github/workflows/release.yml` pro Windows (NSIS `.exe` + `.msi`), Linux (`.AppImage`, `.deb`, `.rpm`) a Android (`.apk`) s publikací do GitHub Releases. | `src/components/ReaderView.tsx`, `scripts/install-linux-desktop-entry.sh`, `docker/Dockerfile.tauri`, `src-tauri/icons/icon.ico`, `src-tauri/tauri.conf.json`, `.github/workflows/release.yml`, `README.md` | Zapracování finální zpětné vazby, stálé podepisování APK a schválení Windows CI/CD přes GitHub Actions (ADR-008). |
+| 2026-12-05 | Oprava navigace hypertextových odkazů a `Contents` (TOC): `pendingHashTargetRef` svázán s cílovým `spineIndex` a vždy mazán v `goToChapter()` spolu s `pendingScrollTargetRef`; doplněna ochrana `!loading && chapter.spineIndex === spineIndex` proti předčasnému skoku; podpora `#hash` kotev i v panelu `Contents` a EPUB 2 `<a name="...">` kotev v sanitizéru `ammonia`. Doplněna podpora Linux Wayland/KDE ikony pro titulek okna (vlevo nahoře), Alt+Tab i taskbar (`window.set_icon` v `lib.rs`, 3 `.desktop` aliasy + `kbuildsycoca6` v `install-linux-desktop-entry.sh`). | `src/components/ReaderView.tsx`, `src-tauri/src/{epub,lib}.rs`, `src-tauri/tauri.conf.json`, `scripts/install-linux-desktop-entry.sh`, `README.md` | Oprava prosakování předchozího hypertextového cíle a sjednocení Wayland/KDE ikony napříč celým desktopem. |
