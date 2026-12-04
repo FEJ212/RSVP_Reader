@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BookOpen, Library, Settings, Zap } from "lucide-react";
+import { FolderSetupModal } from "./components/FolderSetupModal";
 import { LibraryView } from "./components/LibraryView";
 import { ReaderView } from "./components/ReaderView";
 import { RsvpView } from "./components/RsvpView";
@@ -24,6 +25,7 @@ import {
   checkBackendHealth,
   clearBookCover,
   getLibraryOverview,
+  isTauriRuntime,
   pickAndAddEpubFile,
   pickAndSetBookCover,
   pickAndSetLibraryDirectory,
@@ -652,6 +654,7 @@ export function App() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [rescanNotice, setRescanNotice] = useState<string | null>(null);
+  const [showFolderSetup, setShowFolderSetup] = useState(false);
   const [health, setHealth] = useState<HealthCheckResult | null>(null);
   const startupHandledRef = useRef(false);
   const rescanNoticeTimerRef = useRef<number | null>(null);
@@ -671,6 +674,15 @@ export function App() {
         if (!active) return;
         setOverview(data);
         setSettings(data.settings);
+
+        if (
+          !startupHandledRef.current &&
+          isTauriRuntime() &&
+          !data.libraryDirectory &&
+          data.books.length === 0
+        ) {
+          setShowFolderSetup(true);
+        }
 
         if (
           !startupHandledRef.current &&
@@ -703,6 +715,9 @@ export function App() {
       const next = await fn();
       if (next) {
         setOverview(next);
+        if (next.libraryDirectory) {
+          setShowFolderSetup(false);
+        }
       }
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : String(err));
@@ -910,6 +925,14 @@ export function App() {
         onExitRsvpToReader={handleExitRsvpToReader}
         onPickWordFromRsvp={handlePickWordFromRsvp}
       />
+      {showFolderSetup && (
+        <FolderSetupModal
+          busy={busy}
+          error={error}
+          onChooseFolder={() => runAction(() => pickAndSetLibraryDirectory())}
+          onSkip={() => setShowFolderSetup(false)}
+        />
+      )}
     </I18nProvider>
   );
 }

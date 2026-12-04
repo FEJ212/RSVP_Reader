@@ -40,6 +40,13 @@ export const cs: TranslationDictionary = {
     booksUpToDate: "knih aktuálních",
     skippedWarning: "Některé soubory se nepodařilo načíst:",
   },
+  folderSetup: {
+    title: "Vyberte výchozí složku pro EPUB knihy",
+    description:
+      "Zvolte adresář, ve kterém máte uložené své .epub soubory. Postup čtení i vlastní přebaly se ukládají bezpečně bez zásahu do původních knih.",
+    chooseButton: "Vybrat složku s EPUB",
+    skip: "Přeskočit",
+  },
   metadataModal: {
     title: "Upravit metadata a přebal knihy",
     bookTitleLabel: "Název knihy",

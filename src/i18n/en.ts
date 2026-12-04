@@ -38,6 +38,13 @@ export const en = {
     booksUpToDate: "books up to date",
     skippedWarning: "Some files could not be parsed:",
   },
+  folderSetup: {
+    title: "Select default EPUB folder",
+    description:
+      "Choose the directory where your .epub books are stored. Reading progress and custom covers are saved cleanly without altering your original books.",
+    chooseButton: "Choose EPUB folder",
+    skip: "Skip for now",
+  },
   metadataModal: {
     title: "Edit Book Metadata & Cover",
     bookTitleLabel: "Title",

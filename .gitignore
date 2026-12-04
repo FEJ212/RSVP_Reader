@@ -14,9 +14,12 @@ src-tauri/WixTools/
 *.rs.bk
 
 # Android / Gradle (Tauri mobile)
+src-tauri/gen/android/build/
 src-tauri/gen/android/app/build/
 src-tauri/gen/android/.gradle/
 src-tauri/gen/android/local.properties
+src-tauri/gen/android/app/src/main/jniLibs/
+src-tauri/gen/android/app/src/main/assets/
 *.apk
 *.aab
 *.keystore
@@ -35,6 +38,9 @@ pnpm-debug.log*
 yarn-debug.log*
 .eslintcache
 .vite/
+
+# Build release outputs
+releases/
 
 # Local app/test library state
 .rsvpreader/

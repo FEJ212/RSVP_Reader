@@ -22,6 +22,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     librsvg2-bin \
     pkg-config \
     patchelf \
+    squashfs-tools \
+    desktop-file-utils \
+    xdg-utils \
+    libfuse2 \
     && rm -rf /var/lib/apt/lists/*
 
 RUN rustup component add clippy rustfmt

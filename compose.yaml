@@ -24,8 +24,24 @@ services:
       - tauri_target:/target
     working_dir: /app/src-tauri
 
+  android:
+    profiles: ["android"]
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.android
+    volumes:
+      - .:/app
+      - frontend_node_modules:/app/node_modules
+      - cargo_registry:/cargo/registry
+      - cargo_git:/cargo/git
+      - android_target:/target
+      - gradle_cache:/gradle
+    working_dir: /app
+
 volumes:
   frontend_node_modules:
   cargo_registry:
   cargo_git:
   tauri_target:
+  android_target:
+  gradle_cache:

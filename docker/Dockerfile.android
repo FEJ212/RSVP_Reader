@@ -1,0 +1,58 @@
+FROM node:22-bookworm-slim AS node-base
+
+FROM rust:1-bookworm
+
+COPY --from=node-base /usr/local/bin/node /usr/local/bin/node
+COPY --from=node-base /usr/local/lib/node_modules /usr/local/lib/node_modules
+RUN ln -sf /usr/local/lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm \
+    && ln -sf /usr/local/lib/node_modules/npm/bin/npx-cli.js /usr/local/bin/npx
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    openjdk-17-jdk-headless \
+    build-essential \
+    curl \
+    wget \
+    unzip \
+    file \
+    pkg-config \
+    libssl-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+ENV JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+ENV ANDROID_HOME=/opt/android-sdk
+ENV ANDROID_SDK_ROOT=/opt/android-sdk
+ENV NDK_VERSION=27.2.12479018
+ENV NDK_HOME=/opt/android-sdk/ndk/${NDK_VERSION}
+ENV PATH="${ANDROID_HOME}/cmdline-tools/latest/bin:${ANDROID_HOME}/platform-tools:${PATH}"
+
+# Install Android Command-Line Tools, SDK Platform 35, Build-Tools 35, and NDK 27
+RUN mkdir -p "${ANDROID_HOME}/cmdline-tools" \
+    && curl -fsSL "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip" -o /tmp/cmdline-tools.zip \
+    && unzip -q /tmp/cmdline-tools.zip -d "${ANDROID_HOME}/cmdline-tools" \
+    && mv "${ANDROID_HOME}/cmdline-tools/cmdline-tools" "${ANDROID_HOME}/cmdline-tools/latest" \
+    && rm -f /tmp/cmdline-tools.zip \
+    && yes | sdkmanager --licenses > /dev/null 2>&1 || true \
+    && sdkmanager --install \
+        "platform-tools" \
+        "platforms;android-35" \
+        "build-tools;35.0.0" \
+        "ndk;${NDK_VERSION}"
+
+RUN rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+
+ARG UID=1000
+ARG GID=1000
+RUN groupadd -g "${GID}" dev \
+    && useradd -m -u "${UID}" -g "${GID}" -s /bin/bash dev \
+    && mkdir -p /cargo/registry /cargo/git /target /gradle /app /app/node_modules \
+    && chown -R dev:dev /cargo /target /gradle /app "${ANDROID_HOME}"
+
+ENV CARGO_HOME=/cargo
+ENV CARGO_TARGET_DIR=/target
+ENV GRADLE_USER_HOME=/gradle
+ENV PATH="/cargo/bin:${PATH}"
+
+USER dev
+WORKDIR /app
+
+CMD ["bash"]

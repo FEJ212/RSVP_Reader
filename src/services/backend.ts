@@ -16,7 +16,21 @@ import { sortBooks } from "../domain/libraryFilters";
 export interface HealthCheckResult {
   status: string;
   runtime: "tauri" | "browser-mock";
+  platform?: "desktop" | "android" | "browser";
   appVersion: string;
+}
+
+let cachedPlatform: "desktop" | "android" | "browser" | null = null;
+
+async function detectPlatform(): Promise<"desktop" | "android" | "browser"> {
+  if (cachedPlatform) return cachedPlatform;
+  if (!isTauriRuntime()) {
+    cachedPlatform = "browser";
+    return cachedPlatform;
+  }
+  const health = await invoke<HealthCheckResult>("health_check");
+  cachedPlatform = health.platform === "android" ? "android" : "desktop";
+  return cachedPlatform;
 }
 
 const BROWSER_STORAGE_KEY = "rsvpreader.browser-preview.v2";
@@ -414,6 +428,10 @@ export async function pickAndSetLibraryDirectory(): Promise<LibraryOverview | nu
     });
   }
 
+  if ((await detectPlatform()) === "android") {
+    return invoke<LibraryOverview | null>("pick_android_library_directory");
+  }
+
   const selected = await open({
     directory: true,
     multiple: false,
@@ -436,6 +454,9 @@ export async function rescanLibrary(): Promise<LibraryOverview> {
 export async function pickAndAddEpubFile(): Promise<LibraryOverview | null> {
   if (!isTauriRuntime()) {
     return null;
+  }
+  if ((await detectPlatform()) === "android") {
+    return invoke<LibraryOverview | null>("pick_android_epub_file");
   }
   const selected = await open({
     directory: false,
@@ -537,6 +558,11 @@ export async function pickAndSetBookCover(
 ): Promise<LibraryOverview | null> {
   if (!isTauriRuntime()) {
     return null;
+  }
+  if ((await detectPlatform()) === "android") {
+    return invoke<LibraryOverview | null>("pick_android_book_cover", {
+      sha256,
+    });
   }
   const selected = await open({
     directory: false,

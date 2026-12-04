@@ -89,19 +89,24 @@ struct OpfPackage {
     spine_idrefs: Vec<String>,
 }
 
-/// Computes the streaming SHA-256 hex digest of a file on disk.
-pub fn compute_file_sha256(path: &Path) -> AppResult<String> {
-    let mut file = File::open(path)?;
+/// Computes the streaming SHA-256 hex digest of any reader.
+pub fn compute_reader_sha256<R: Read>(mut reader: R) -> AppResult<String> {
     let mut hasher = Sha256::new();
     let mut buf = [0u8; 64 * 1024];
     loop {
-        let n = file.read(&mut buf)?;
+        let n = reader.read(&mut buf)?;
         if n == 0 {
             break;
         }
         hasher.update(&buf[..n]);
     }
     Ok(hex::encode(hasher.finalize()))
+}
+
+/// Computes the streaming SHA-256 hex digest of a file on disk.
+pub fn compute_file_sha256(path: &Path) -> AppResult<String> {
+    let file = File::open(path)?;
+    compute_reader_sha256(file)
 }
 
 /// Validates and normalizes an internal ZIP path to prevent Zip Slip attacks.

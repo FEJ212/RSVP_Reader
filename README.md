@@ -190,6 +190,12 @@ docker compose run --rm frontend npm run build
 # Rust testy a linter (Tauri v2 backend)
 docker compose --profile tools run --rm tauri cargo test
 docker compose --profile tools run --rm tauri cargo clippy --all-targets
+
+# Nativní Linux binárka + .AppImage (výstup v releases/linux/)
+docker compose --profile tools run --rm tauri bash -c "cd /app && APPIMAGE_EXTRACT_AND_RUN=1 npx tauri build --bundles appimage"
+
+# Android instalovatelné .apk (výstup v releases/android/)
+docker compose --profile android run --rm android bash -c "cd /app && npx tauri android build --apk --target aarch64"
 ```
 
 ---
@@ -207,13 +213,11 @@ docker compose --profile tools run --rm tauri cargo clippy --all-targets
 
 ## 9. Aktuální stav vývoje a další kroky
 
-- **Stav**: **Fáze 4 dokončena** — aplikace má kompletní klidný knižní/redakční design (teplý papírový světlý default + tmavý obsidiánový režim bez generického „AI“ fialového vzhledu, spodní navigační lišta pro Android/mobily), vypnuté nechtěné klikání na slova při běžném čtení (výběr slova se aktivuje výhradně po stisku **RSVP** v navigaci nebo liště čtečky), dotyková swipe gesta pro otáčení stránek, a kompletní nastavení typografie čtečky (Sans / Serif / Mono, velikost písma, řádkování) i RSVP v EN/CZ.
+- **Stav**: **Fáze 5 (Linux + Android) dokončena** — sestavena nativní Linux binárka i `.AppImage` (`releases/linux/RSVPreader_0.1.0_amd64.AppImage`), implementována plná integrace **Android SAF** (`tauri-plugin-android-fs` v `src-tauri/src/android_library.rs` s trvalými oprávněními ke složce), přidán úvodní dialog pro výběr výchozí EPUB složky při prvním spuštění (`FolderSetupModal.tsx`), připraven izolovaný Android Docker build profil (`docker/Dockerfile.android`) a sestaveno instalovatelné Android `.apk` (`releases/android/`).
 - **Další kroky**:
-  1. Po schválení commitnout a pushnout Fázi 4 (vč. předchozí opravy přepínání kapitol) na GitHub.
-  2. **Fáze 5 – Nativní sestavení a testování na cílových platformách**:
-     - Sestavení nativní Linux binárky / balíčku přes Docker Compose a otestování s reálnými `.epub` soubory.
-     - Přidání Android Docker profilu (Android SDK/NDK + Rust Android targets + Tauri Android SAF integrace) a sestavení `.apk`.
-     - Rozhodnutí a realizace strategie pro Windows build (až bude potřeba).
+  1. Po schválení commitnout a pushnout Fázi 5 (vč. `Dockerfile.android`, SAF integrace a `FolderSetupModal`; binárky v `releases/` jsou v `.gitignore`).
+  2. Otestovat nativní Linux `.AppImage` a Android `.apk` na reálných `.epub` souborech a případně doladit detaily.
+  3. Až bude potřeba, zvolit a realizovat strategii pro **Windows** build (např. GitHub Actions).
 
 ---
 
@@ -233,3 +237,4 @@ docker compose --profile tools run --rm tauri cargo clippy --all-targets
 | 2026-12-04 | Dokončena Fáze 4: redakční/knižní vizuální redesign (teplý papírový světlý default + tmavý režim, nenápadné tečkové stavy, mobilní spodní lišta pro Android), zakázán pasivní výběr slov při běžném čtení (slova lze vybrat až po stisku RSVP v navigaci/liště), dotyková swipe gesta ve stránkovaném režimu a rozšířená nastavení typografie čtečky (font Sans/Serif/Mono, velikost, řádkování). | `src/styles/theme.css`, `src/components/ReaderView.tsx`, `src/App.tsx`, `src/domain/types.ts`, `src/i18n/{en,cs}.ts`, `README.md` | Realizace schválené Fáze 4 a zapracování požadavků na mobilní UX a design. |
 | 2026-12-04 | Doladění Fáze 4 dle zpětné vazby: přechod ze sépie na čistou bílou/neutrální paletu s ostrými hranami (`2px`), symetrické centrování RSVP Play tlačítka (vč. mobilu) a dvoukrokové potvrzení vybraného startovního slova pro RSVP proti překliknutí. | `src/styles/theme.css`, `src/components/{RsvpView,ReaderView}.tsx`, `src/i18n/{en,cs}.ts`, `README.md` | Úprava vzhledu a mobilní ergonomie dle požadavků uživatele. |
 | 2026-12-04 | Oddělené chování pro desktop vs. mobil ve čtečce: na desktopu lze kliknout přímo na slovo pro okamžitý start RSVP + scrollování šipkami `↑`/`↓` (`PageUp`/`PageDown`); na mobilu/dotyku zůstává zamčený výběr slov s dvoukrokovým potvrzením po stisku RSVP. | `src/components/ReaderView.tsx`, `src/styles/theme.css`, `src/i18n/{en,cs}.ts`, `README.md` | Doladění desktop a mobilní ergonomie v rámci Fáze 4. |
+| 2026-12-04 | Dokončena Fáze 5 (Linux + Android): přidán úvodní dialog výběru výchozí EPUB složky (`FolderSetupModal.tsx`), sestavena nativní Linux binárka a `.AppImage`, přidána plná podpora Android SAF (`tauri-plugin-android-fs`, `android_library.rs`), vytvořen `docker/Dockerfile.android` a sestaveno instalovatelné Android `.apk`. | `src/components/FolderSetupModal.tsx`, `src/App.tsx`, `src/services/backend.ts`, `src/i18n/{en,cs}.ts`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, `src-tauri/src/{epub,lib,android_library}.rs`, `src-tauri/gen/android/*`, `docker/{Dockerfile.tauri,Dockerfile.android}`, `compose.yaml`, `package.json`, `.gitignore`, `README.md` | Realizace schválené Fáze 5 (ADR-003, ADR-008). |
