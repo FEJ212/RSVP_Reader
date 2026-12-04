@@ -174,7 +174,27 @@ Aby přechod ze zvoleného slova do RSVP a návrat zpět se zvýrazněním posle
 
 ---
 
-## 7. Plán vývoje (Milníky)
+## 7. Vývojové prostředí (Docker Compose)
+
+Veškerý vývoj a testování běží v kontejnerech bez nutnosti instalovat Node.js nebo Rust na hostitelský systém:
+
+```bash
+# Spuštění frontend dev serveru (React + Vite na http://localhost:5173)
+docker compose up frontend
+
+# Kontrola typů, unit testy a produkční build frontendu
+docker compose run --rm frontend npm run typecheck
+docker compose run --rm frontend npm test
+docker compose run --rm frontend npm run build
+
+# Rust testy a linter (Tauri v2 backend)
+docker compose --profile tools run --rm tauri cargo test
+docker compose --profile tools run --rm tauri cargo clippy --all-targets
+```
+
+---
+
+## 8. Plán vývoje (Milníky)
 
 1. **Fáze 0 – Specifikace a inicializace repozitáře**: Založení Git repozitáře, Docker Compose prostředí (React + Vite + TypeScript + Rust/Tauri v2), základní struktura Tauri v2 projektu (desktop + Android target), testovací setup a i18n kostra (`en` default, `cs`).
 2. **Fáze 1 – Bezpečné EPUB jádro, knihovna a perzistence**: Rust `SafeEpubParser` (ZIP ochrana + sanitizace HTML/CSS), SHA-256 indexace adresáře, atomický `.rsvpreader/state.json`, stavy knih (`Nový` / `Rozečtený` / `Dokončený`), editace metadat a nahrávání vlastních přebalů.
@@ -185,18 +205,19 @@ Aby přechod ze zvoleného slova do RSVP a návrat zpět se zvýrazněním posle
 
 ---
 
-## 8. Aktuální stav vývoje a další kroky
+## 9. Aktuální stav vývoje a další kroky
 
-- **Stav**: Specifikace a architektonická rozhodnutí (ADR-001 až ADR-008) jsou schválena a zaznamenána v `README.md`. Git repozitář je napojen na GitHub (`FEJ212/RSVP_Reader`) s úvodním commitem. Zdrojový kód aplikace a Docker prostředí zatím nebyly vytvořeny.
+- **Stav**: **Fáze 0 dokončena** — připraveno izolované Docker Compose prostředí (`compose.yaml`, `docker/Dockerfile.frontend`, `docker/Dockerfile.tauri`) a základní kostra **Tauri v2 + React + Vite + TypeScript** aplikace (světlý default / tmavý režim, i18n EN default / CZ, sdílené doménové typy, přísné offline CSP, vstupní bod pro desktop i mobile, úvodní unit testy).
 - **Další kroky**:
-  1. Navrhnout a po schválení vytvořit `Dockerfile` + `compose.yaml` (izolovaný vývojový a buildovací stack pro Node/Vite + Rust/Tauri) a základní kostru Tauri v2 + React + Vite + TypeScript projektu (Fáze 0).
-  2. Ověřit spuštění dev serveru i `cargo check` / `cargo test` uvnitř Docker Compose a poté zahájit Fázi 1 (bezpečný EPUB parser + knihovna).
+  1. Po schválení commitnout a pushnout Fázi 0 na GitHub.
+  2. Zahájit **Fázi 1**: Rust `SafeEpubParser` (ZIP Zip-Slip/Zip-Bomb ochrana, OPF/NCX/NAV parsování, HTML/CSS sanitizace), SHA-256 indexace připojeného adresáře, atomické ukládání `.rsvpreader/state.json`, obrazovka Knihovny se 3 stavy a neinvazivní editace metadat/přebalů.
 
 ---
 
-## 9. Historie změn a protokol rozhodnutí
+## 10. Historie změn a protokol rozhodnutí
 
 | Datum | Popis změny | Upravené soubory | Důvod / ADR |
 |---|---|---|---|
 | 2026-12-04 | Zapsána kompletní specifikace projektu, bezpečnostní standardy, architektura pro Tauri v2, podpora editace metadat/přebalů a schválená rozhodnutí ADR-001 až ADR-007. | `README.md` | Inicializace jediného zdroje pravdy dle `AGENTS.md` a zapracování schválených rozhodnutí uživatele. |
 | 2026-12-04 | Doplněn frontend stack (React + Vite + TypeScript) do ADR-001, přidáno ADR-008 (Docker Compose pro vývoj a buildy), vytvořen `.gitignore`, napojen GitHub remote `FEJ212/RSVP_Reader` a proveden initial commit + push. | `README.md`, `.gitignore` | Schválení stacku, Docker strategie a inicializace Git repozitáře (ADR-001, ADR-008). |
+| 2026-12-04 | Dokončena Fáze 0: Docker Compose prostředí (`frontend` + `tauri`), kostra React + Vite + TypeScript (témata, i18n EN/CZ, doménové typy, Vitest) a Tauri v2 Rust backend (offline CSP, mobile+desktop entry point, `health_check`, `cargo test`), generování ikon aplikace z `assets/icon.svg`. | `compose.yaml`, `docker/Dockerfile.frontend`, `docker/Dockerfile.tauri`, `package.json`, `tsconfig.json`, `tsconfig.node.json`, `vite.config.ts`, `index.html`, `src/*`, `src-tauri/*`, `README.md` | Realizace schválené Fáze 0 (ADR-001, ADR-005, ADR-008). |
