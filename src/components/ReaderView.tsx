@@ -31,6 +31,8 @@ interface ReaderViewProps {
   book: LibraryBookView | null;
   readerSettings: ReaderSettings;
   highlightedAnchor: WordAnchor | null;
+  startInPickWordMode: boolean;
+  onConsumePickWordMode: () => void;
   onBackToLibrary: () => void;
   onUpdateReaderSettings: (next: ReaderSettings) => void;
   onSaveProgress: (
@@ -51,6 +53,8 @@ export function ReaderView({
   book,
   readerSettings,
   highlightedAnchor,
+  startInPickWordMode,
+  onConsumePickWordMode,
   onBackToLibrary,
   onUpdateReaderSettings,
   onSaveProgress,
@@ -124,6 +128,14 @@ export function ReaderView({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [book?.sha256]);
+
+  // Activate pick-word mode when requested from RSVP view
+  useEffect(() => {
+    if (startInPickWordMode) {
+      setPickWordMode(true);
+      onConsumePickWordMode();
+    }
+  }, [startInPickWordMode, onConsumePickWordMode]);
 
   // React to external highlightedAnchor (e.g. returning from RSVP mode)
   useEffect(() => {

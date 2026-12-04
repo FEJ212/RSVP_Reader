@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { BookOpen, Library, Settings, Zap } from "lucide-react";
 import { LibraryView } from "./components/LibraryView";
 import { ReaderView } from "./components/ReaderView";
+import { RsvpView } from "./components/RsvpView";
 import type { ChapterWordToken } from "./domain/chapterTokenizer";
 import {
   DEFAULT_SETTINGS,
@@ -13,6 +14,7 @@ import {
   type LibraryOverview,
   type ReaderSettings,
   type ReaderViewMode,
+  type RsvpSettings,
   type StartupBehavior,
   type WordAnchor,
 } from "./domain/types";
@@ -36,19 +38,24 @@ import {
 
 type ActiveTab = "library" | "reader" | "rsvp" | "settings";
 
+const ORP_COLOR_PRESETS = ["#dc2626", "#ea580c", "#7c3aed", "#2563eb", "#059669"];
+
 function AppContent({
   overview,
   settings,
   activeBook,
   highlightedAnchor,
-  rsvpSelectedWordText,
+  rsvpAutoStart,
+  requestPickWordInReader,
   busy,
   error,
   health,
   activeTab,
   setActiveTab,
+  onConsumePickWordInReader,
   onUpdateSettings,
   onUpdateReaderSettings,
+  onUpdateRsvpSettings,
   onConnectFolder,
   onRescan,
   onAddEpubTauri,
@@ -61,19 +68,24 @@ function AppContent({
   onChangeStatus,
   onSaveProgress,
   onSelectWordForRsvp,
+  onExitRsvpToReader,
+  onPickWordFromRsvp,
 }: {
   overview: LibraryOverview | null;
   settings: AppSettings;
   activeBook: LibraryBookView | null;
   highlightedAnchor: WordAnchor | null;
-  rsvpSelectedWordText: string | null;
+  rsvpAutoStart: boolean;
+  requestPickWordInReader: boolean;
   busy: boolean;
   error: string | null;
   health: HealthCheckResult | null;
   activeTab: ActiveTab;
   setActiveTab: (tab: ActiveTab) => void;
+  onConsumePickWordInReader: () => void;
   onUpdateSettings: (next: AppSettings) => void;
   onUpdateReaderSettings: (next: ReaderSettings) => void;
+  onUpdateRsvpSettings: (next: RsvpSettings) => void;
   onConnectFolder: () => Promise<void>;
   onRescan: () => Promise<void>;
   onAddEpubTauri: () => Promise<void>;
@@ -99,23 +111,17 @@ function AppContent({
     tokens: ChapterWordToken[],
     startImmediately: boolean
   ) => void;
+  onExitRsvpToReader: (lastAnchor: WordAnchor) => void;
+  onPickWordFromRsvp: () => void;
 }) {
   const { t, language, setLanguage } = useI18n();
 
   const setTheme = (theme: AppTheme) =>
     onUpdateSettings({ ...settings, theme });
   const setReaderMode = (viewMode: ReaderViewMode) =>
-    onUpdateSettings({
-      ...settings,
-      reader: { ...settings.reader, viewMode },
-    });
+    onUpdateReaderSettings({ ...settings.reader, viewMode });
   const setStartup = (startupBehavior: StartupBehavior) =>
     onUpdateSettings({ ...settings, startupBehavior });
-  const setWpm = (wpm: number) =>
-    onUpdateSettings({
-      ...settings,
-      rsvp: { ...settings.rsvp, wpm },
-    });
 
   return (
     <div className="app-shell">
@@ -187,6 +193,8 @@ function AppContent({
             book={activeBook}
             readerSettings={settings.reader}
             highlightedAnchor={highlightedAnchor}
+            startInPickWordMode={requestPickWordInReader}
+            onConsumePickWordMode={onConsumePickWordInReader}
             onBackToLibrary={() => setActiveTab("library")}
             onUpdateReaderSettings={onUpdateReaderSettings}
             onSaveProgress={onSaveProgress}
@@ -195,16 +203,17 @@ function AppContent({
         )}
 
         {activeTab === "rsvp" && (
-          <section className="card">
-            <h1>{t.rsvp.title}</h1>
-            {activeBook && rsvpSelectedWordText && (
-              <p>
-                <strong>{activeBook.title}</strong> — {t.reader.selectedWordLabel}:{" "}
-                <strong>„{rsvpSelectedWordText}“</strong>
-              </p>
-            )}
-            <p className="muted">{t.rsvp.placeholder}</p>
-          </section>
+          <RsvpView
+            book={activeBook}
+            initialAnchor={highlightedAnchor}
+            autoStart={rsvpAutoStart}
+            rsvpSettings={settings.rsvp}
+            onUpdateRsvpSettings={onUpdateRsvpSettings}
+            onSaveProgress={onSaveProgress}
+            onExitToReader={onExitRsvpToReader}
+            onPickWordInReader={onPickWordFromRsvp}
+            onBackToLibrary={() => setActiveTab("library")}
+          />
         )}
 
         {activeTab === "settings" && (
@@ -328,8 +337,201 @@ function AppContent({
                   max={1000}
                   step={10}
                   value={settings.rsvp.wpm}
-                  onChange={(e) => setWpm(Number(e.target.value))}
+                  onChange={(e) =>
+                    onUpdateRsvpSettings({
+                      ...settings.rsvp,
+                      wpm: Number(e.target.value),
+                    })
+                  }
                 />
+              </div>
+
+              <div className="setting-row">
+                <label htmlFor="rsvp-font-range">
+                  {t.settings.rsvpFontSizeLabel}:{" "}
+                  <strong>{settings.rsvp.fontSizePx}px</strong>
+                </label>
+                <input
+                  id="rsvp-font-range"
+                  type="range"
+                  min={28}
+                  max={76}
+                  step={2}
+                  value={settings.rsvp.fontSizePx}
+                  onChange={(e) =>
+                    onUpdateRsvpSettings({
+                      ...settings.rsvp,
+                      fontSizePx: Number(e.target.value),
+                    })
+                  }
+                />
+              </div>
+
+              <div className="setting-row">
+                <label>{t.settings.rsvpOrpColorLabel}</label>
+                <div className="color-swatches">
+                  {ORP_COLOR_PRESETS.map((hex) => (
+                    <button
+                      key={hex}
+                      type="button"
+                      className={`color-swatch ${
+                        settings.rsvp.orpColor === hex ? "active" : ""
+                      }`}
+                      style={{ backgroundColor: hex }}
+                      aria-label={hex}
+                      onClick={() =>
+                        onUpdateRsvpSettings({ ...settings.rsvp, orpColor: hex })
+                      }
+                    />
+                  ))}
+                  <input
+                    type="color"
+                    value={settings.rsvp.orpColor}
+                    onChange={(e) =>
+                      onUpdateRsvpSettings({
+                        ...settings.rsvp,
+                        orpColor: e.target.value,
+                      })
+                    }
+                    aria-label={t.settings.rsvpOrpColorLabel}
+                  />
+                </div>
+              </div>
+
+              <div className="setting-row">
+                <label>{t.settings.rsvpReticleLabel}</label>
+                <div className="segmented">
+                  <button
+                    type="button"
+                    className={settings.rsvp.showReticle ? "active" : ""}
+                    onClick={() =>
+                      onUpdateRsvpSettings({
+                        ...settings.rsvp,
+                        showReticle: true,
+                      })
+                    }
+                  >
+                    {t.settings.enabled}
+                  </button>
+                  <button
+                    type="button"
+                    className={!settings.rsvp.showReticle ? "active" : ""}
+                    onClick={() =>
+                      onUpdateRsvpSettings({
+                        ...settings.rsvp,
+                        showReticle: false,
+                      })
+                    }
+                  >
+                    {t.settings.disabled}
+                  </button>
+                </div>
+              </div>
+
+              <div className="setting-row">
+                <label htmlFor="punct-pause-range">
+                  {t.settings.rsvpPunctuationPauseLabel}:{" "}
+                  <strong>
+                    {settings.rsvp.punctuationPauseFactor.toFixed(1)}×
+                  </strong>
+                </label>
+                <input
+                  id="punct-pause-range"
+                  type="range"
+                  min={1.0}
+                  max={2.8}
+                  step={0.1}
+                  value={settings.rsvp.punctuationPauseFactor}
+                  onChange={(e) =>
+                    onUpdateRsvpSettings({
+                      ...settings.rsvp,
+                      punctuationPauseFactor: Number(e.target.value),
+                    })
+                  }
+                />
+              </div>
+
+              <div className="setting-row">
+                <label htmlFor="long-word-range">
+                  {t.settings.rsvpLongWordPauseLabel}:{" "}
+                  <strong>
+                    {settings.rsvp.longWordPauseFactor.toFixed(1)}×
+                  </strong>
+                </label>
+                <input
+                  id="long-word-range"
+                  type="range"
+                  min={1.0}
+                  max={2.0}
+                  step={0.1}
+                  value={settings.rsvp.longWordPauseFactor}
+                  onChange={(e) =>
+                    onUpdateRsvpSettings({
+                      ...settings.rsvp,
+                      longWordPauseFactor: Number(e.target.value),
+                    })
+                  }
+                />
+              </div>
+
+              <div className="setting-row">
+                <label>{t.settings.rsvpRampUpLabel}</label>
+                <div className="segmented">
+                  <button
+                    type="button"
+                    className={settings.rsvp.rampUpEnabled ? "active" : ""}
+                    onClick={() =>
+                      onUpdateRsvpSettings({
+                        ...settings.rsvp,
+                        rampUpEnabled: true,
+                      })
+                    }
+                  >
+                    {t.settings.enabled}
+                  </button>
+                  <button
+                    type="button"
+                    className={!settings.rsvp.rampUpEnabled ? "active" : ""}
+                    onClick={() =>
+                      onUpdateRsvpSettings({
+                        ...settings.rsvp,
+                        rampUpEnabled: false,
+                      })
+                    }
+                  >
+                    {t.settings.disabled}
+                  </button>
+                </div>
+              </div>
+
+              <div className="setting-row">
+                <label>{t.settings.rsvpAutoPauseLabel}</label>
+                <div className="segmented">
+                  <button
+                    type="button"
+                    className={settings.rsvp.autoPauseOnBlur ? "active" : ""}
+                    onClick={() =>
+                      onUpdateRsvpSettings({
+                        ...settings.rsvp,
+                        autoPauseOnBlur: true,
+                      })
+                    }
+                  >
+                    {t.settings.enabled}
+                  </button>
+                  <button
+                    type="button"
+                    className={!settings.rsvp.autoPauseOnBlur ? "active" : ""}
+                    onClick={() =>
+                      onUpdateRsvpSettings({
+                        ...settings.rsvp,
+                        autoPauseOnBlur: false,
+                      })
+                    }
+                  >
+                    {t.settings.disabled}
+                  </button>
+                </div>
               </div>
             </div>
           </section>
@@ -354,9 +556,8 @@ export function App() {
   const [activeBookSha, setActiveBookSha] = useState<string | null>(null);
   const [highlightedAnchor, setHighlightedAnchor] =
     useState<WordAnchor | null>(null);
-  const [rsvpSelectedWordText, setRsvpSelectedWordText] = useState<
-    string | null
-  >(null);
+  const [rsvpAutoStart, setRsvpAutoStart] = useState(false);
+  const [requestPickWordInReader, setRequestPickWordInReader] = useState(false);
   const [activeTab, setActiveTab] = useState<ActiveTab>("library");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -438,6 +639,16 @@ export function App() {
     []
   );
 
+  const handleUpdateRsvpSettings = useCallback((nextRsvp: RsvpSettings) => {
+    setSettings((prev) => {
+      const next = { ...prev, rsvp: nextRsvp };
+      void saveAppSettings(next).catch((err: unknown) => {
+        setError(err instanceof Error ? err.message : String(err));
+      });
+      return next;
+    });
+  }, []);
+
   const handleSetLanguage = (language: AppLanguage) => {
     handleUpdateSettings({ ...settings, language });
   };
@@ -457,17 +668,29 @@ export function App() {
   const handleSelectWordForRsvp = useCallback(
     (
       anchor: WordAnchor,
-      tokens: ChapterWordToken[],
+      _tokens: ChapterWordToken[],
       startImmediately: boolean
     ) => {
       setHighlightedAnchor(anchor);
-      setRsvpSelectedWordText(tokens[anchor.wordIndex]?.text ?? null);
       if (startImmediately) {
+        setRsvpAutoStart(true);
         setActiveTab("rsvp");
       }
     },
     []
   );
+
+  const handleExitRsvpToReader = useCallback((lastAnchor: WordAnchor) => {
+    setRsvpAutoStart(false);
+    setHighlightedAnchor(lastAnchor);
+    setActiveTab("reader");
+  }, []);
+
+  const handlePickWordFromRsvp = useCallback(() => {
+    setRsvpAutoStart(false);
+    setRequestPickWordInReader(true);
+    setActiveTab("reader");
+  }, []);
 
   const activeBook =
     overview?.books.find((b) => b.sha256 === activeBookSha) ?? null;
@@ -479,14 +702,22 @@ export function App() {
         settings={settings}
         activeBook={activeBook}
         highlightedAnchor={highlightedAnchor}
-        rsvpSelectedWordText={rsvpSelectedWordText}
+        rsvpAutoStart={rsvpAutoStart}
+        requestPickWordInReader={requestPickWordInReader}
         busy={busy}
         error={error}
         health={health}
         activeTab={activeTab}
-        setActiveTab={setActiveTab}
+        setActiveTab={(tab) => {
+          if (tab === "rsvp") {
+            setRsvpAutoStart(false);
+          }
+          setActiveTab(tab);
+        }}
+        onConsumePickWordInReader={() => setRequestPickWordInReader(false)}
         onUpdateSettings={handleUpdateSettings}
         onUpdateReaderSettings={handleUpdateReaderSettings}
+        onUpdateRsvpSettings={handleUpdateRsvpSettings}
         onConnectFolder={() => runAction(() => pickAndSetLibraryDirectory())}
         onRescan={() => runAction(() => rescanLibrary())}
         onAddEpubTauri={() => runAction(() => pickAndAddEpubFile())}
@@ -496,7 +727,7 @@ export function App() {
         onOpenBook={(book) => {
           setActiveBookSha(book.sha256);
           setHighlightedAnchor(book.progress?.anchor ?? null);
-          setRsvpSelectedWordText(null);
+          setRsvpAutoStart(false);
           setActiveTab("reader");
         }}
         onSaveMetadata={(sha, title, author, reset) =>
@@ -512,6 +743,8 @@ export function App() {
         }
         onSaveProgress={handleSaveProgress}
         onSelectWordForRsvp={handleSelectWordForRsvp}
+        onExitRsvpToReader={handleExitRsvpToReader}
+        onPickWordFromRsvp={handlePickWordFromRsvp}
       />
     </I18nProvider>
   );
