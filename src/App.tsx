@@ -1,32 +1,83 @@
 import { useEffect, useState } from "react";
 import { BookOpen, Library, Settings, Zap } from "lucide-react";
+import { LibraryView } from "./components/LibraryView";
 import {
   DEFAULT_SETTINGS,
   type AppLanguage,
   type AppSettings,
   type AppTheme,
+  type BookStatus,
+  type LibraryBookView,
+  type LibraryOverview,
   type ReaderViewMode,
   type StartupBehavior,
 } from "./domain/types";
 import { I18nProvider, useI18n } from "./i18n";
 import {
+  addBrowserPreviewEpubFile,
   checkBackendHealth,
+  clearBookCover,
+  getLibraryOverview,
+  pickAndAddEpubFile,
+  pickAndSetBookCover,
+  pickAndSetLibraryDirectory,
+  rescanLibrary,
+  saveAppSettings,
+  setBookStatus,
+  setBrowserPreviewBookCover,
+  updateBookMetadata,
   type HealthCheckResult,
 } from "./services/backend";
 
 type ActiveTab = "library" | "reader" | "rsvp" | "settings";
 
 function AppContent({
+  overview,
   settings,
-  onUpdateSettings,
+  activeBook,
+  busy,
+  error,
   health,
+  activeTab,
+  setActiveTab,
+  onUpdateSettings,
+  onConnectFolder,
+  onRescan,
+  onAddEpubTauri,
+  onAddEpubBrowserFile,
+  onOpenBook,
+  onSaveMetadata,
+  onUploadCoverTauri,
+  onUploadCoverFile,
+  onClearCover,
+  onChangeStatus,
 }: {
+  overview: LibraryOverview | null;
   settings: AppSettings;
-  onUpdateSettings: (next: AppSettings) => void;
+  activeBook: LibraryBookView | null;
+  busy: boolean;
+  error: string | null;
   health: HealthCheckResult | null;
+  activeTab: ActiveTab;
+  setActiveTab: (tab: ActiveTab) => void;
+  onUpdateSettings: (next: AppSettings) => void;
+  onConnectFolder: () => Promise<void>;
+  onRescan: () => Promise<void>;
+  onAddEpubTauri: () => Promise<void>;
+  onAddEpubBrowserFile: (file: File) => Promise<void>;
+  onOpenBook: (book: LibraryBookView) => void;
+  onSaveMetadata: (
+    sha256: string,
+    title: string,
+    author: string,
+    resetToEpub: boolean
+  ) => Promise<void>;
+  onUploadCoverTauri: (sha256: string) => Promise<void>;
+  onUploadCoverFile: (sha256: string, file: File) => Promise<void>;
+  onClearCover: (sha256: string) => Promise<void>;
+  onChangeStatus: (sha256: string, status: BookStatus) => Promise<void>;
 }) {
   const { t, language, setLanguage } = useI18n();
-  const [activeTab, setActiveTab] = useState<ActiveTab>("library");
 
   const setTheme = (theme: AppTheme) =>
     onUpdateSettings({ ...settings, theme });
@@ -91,16 +142,34 @@ function AppContent({
 
       <main className="app-main">
         {activeTab === "library" && (
-          <section className="card">
-            <h1>{t.library.title}</h1>
-            <h2>{t.library.emptyTitle}</h2>
-            <p className="muted">{t.library.emptyDescription}</p>
-          </section>
+          <LibraryView
+            overview={overview}
+            busy={busy}
+            error={error}
+            onConnectFolder={onConnectFolder}
+            onRescan={onRescan}
+            onAddEpubTauri={onAddEpubTauri}
+            onAddEpubBrowserFile={onAddEpubBrowserFile}
+            onOpenBook={onOpenBook}
+            onSaveMetadata={onSaveMetadata}
+            onUploadCoverTauri={onUploadCoverTauri}
+            onUploadCoverFile={onUploadCoverFile}
+            onClearCover={onClearCover}
+            onChangeStatus={onChangeStatus}
+          />
         )}
 
         {activeTab === "reader" && (
           <section className="card">
             <h1>{t.reader.title}</h1>
+            {activeBook ? (
+              <p>
+                <strong>{t.reader.activeBookLabel}:</strong> {activeBook.title}{" "}
+                <span className="muted">({activeBook.author})</span>
+              </p>
+            ) : (
+              <p className="muted">{t.reader.noBookSelected}</p>
+            )}
             <p className="muted">{t.reader.placeholder}</p>
           </section>
         )}
@@ -116,6 +185,23 @@ function AppContent({
           <section className="card">
             <h1>{t.settings.title}</h1>
             <div className="settings-grid">
+              <div className="setting-row">
+                <label>{t.settings.libraryDirLabel}</label>
+                <div className="button-row">
+                  <code className="folder-path">
+                    {overview?.libraryDirectory ?? t.library.noFolderConnected}
+                  </code>
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => void onConnectFolder()}
+                    disabled={busy}
+                  >
+                    {t.library.changeFolder}
+                  </button>
+                </div>
+              </div>
+
               <div className="setting-row">
                 <label>{t.settings.themeLabel}</label>
                 <div className="segmented">
@@ -206,7 +292,8 @@ function AppContent({
 
               <div className="setting-row">
                 <label htmlFor="wpm-range">
-                  {t.settings.rsvpWpmLabel}: <strong>{settings.rsvp.wpm}</strong>
+                  {t.settings.rsvpWpmLabel}:{" "}
+                  <strong>{settings.rsvp.wpm}</strong>
                 </label>
                 <input
                   id="wpm-range"
@@ -236,7 +323,12 @@ function AppContent({
 }
 
 export function App() {
+  const [overview, setOverview] = useState<LibraryOverview | null>(null);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
+  const [activeBookSha, setActiveBookSha] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<ActiveTab>("library");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [health, setHealth] = useState<HealthCheckResult | null>(null);
 
   useEffect(() => {
@@ -249,21 +341,82 @@ export function App() {
     void checkBackendHealth().then((res) => {
       if (active) setHealth(res);
     });
+    void getLibraryOverview()
+      .then((data) => {
+        if (!active) return;
+        setOverview(data);
+        setSettings(data.settings);
+      })
+      .catch((err: unknown) => {
+        if (active) setError(String(err));
+      });
     return () => {
       active = false;
     };
   }, []);
 
-  const handleSetLanguage = (language: AppLanguage) => {
-    setSettings((prev) => ({ ...prev, language }));
+  const runAction = async (fn: () => Promise<LibraryOverview | null>) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const next = await fn();
+      if (next) {
+        setOverview(next);
+      }
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
   };
+
+  const handleUpdateSettings = (next: AppSettings) => {
+    setSettings(next);
+    void saveAppSettings(next).catch((err: unknown) => {
+      setError(err instanceof Error ? err.message : String(err));
+    });
+  };
+
+  const handleSetLanguage = (language: AppLanguage) => {
+    handleUpdateSettings({ ...settings, language });
+  };
+
+  const activeBook =
+    overview?.books.find((b) => b.sha256 === activeBookSha) ?? null;
 
   return (
     <I18nProvider language={settings.language} setLanguage={handleSetLanguage}>
       <AppContent
+        overview={overview}
         settings={settings}
-        onUpdateSettings={setSettings}
+        activeBook={activeBook}
+        busy={busy}
+        error={error}
         health={health}
+        activeTab={activeTab}
+        setActiveTab={setActiveTab}
+        onUpdateSettings={handleUpdateSettings}
+        onConnectFolder={() => runAction(() => pickAndSetLibraryDirectory())}
+        onRescan={() => runAction(() => rescanLibrary())}
+        onAddEpubTauri={() => runAction(() => pickAndAddEpubFile())}
+        onAddEpubBrowserFile={(file) =>
+          runAction(() => addBrowserPreviewEpubFile(file))
+        }
+        onOpenBook={(book) => {
+          setActiveBookSha(book.sha256);
+          setActiveTab("reader");
+        }}
+        onSaveMetadata={(sha, title, author, reset) =>
+          runAction(() => updateBookMetadata(sha, title, author, reset))
+        }
+        onUploadCoverTauri={(sha) => runAction(() => pickAndSetBookCover(sha))}
+        onUploadCoverFile={(sha, file) =>
+          runAction(() => setBrowserPreviewBookCover(sha, file))
+        }
+        onClearCover={(sha) => runAction(() => clearBookCover(sha))}
+        onChangeStatus={(sha, status) =>
+          runAction(() => setBookStatus(sha, status))
+        }
       />
     </I18nProvider>
   );

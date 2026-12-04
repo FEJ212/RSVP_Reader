@@ -1,5 +1,7 @@
 export type BookStatus = "new" | "reading" | "completed";
 
+export type BookFilter = "all" | BookStatus;
+
 export type AppTheme = "light" | "dark";
 
 export type AppLanguage = "en" | "cs";
@@ -26,18 +28,32 @@ export interface BookMetadataOverride {
   customCoverFile?: string;
 }
 
-export interface BookRecord {
+export interface LibraryBookView {
   sha256: string;
-  lastKnownRelativePath: string;
+  relativePath: string;
+  absolutePath: string;
   title: string;
   author: string;
+  epubTitle: string;
+  epubAuthor: string;
+  hasCustomTitle: boolean;
+  hasCustomAuthor: boolean;
+  hasCustomCover: boolean;
+  coverDataUrl: string | null;
   status: BookStatus;
+  percentage: number;
   totalWords: number;
   chapterWordCounts: number[];
   progress: ReadingProgress | null;
-  metadataOverride?: BookMetadataOverride;
   lastOpenedAt: string | null;
   updatedAt: string;
+}
+
+export interface LibraryOverview {
+  libraryDirectory: string | null;
+  books: LibraryBookView[];
+  settings: AppSettings;
+  skippedFiles: string[];
 }
 
 export interface RsvpToken {
