@@ -9,6 +9,9 @@ on:
 permissions:
   contents: read
 
+env:
+  GIT_DEFAULT_HASH: sha256
+
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
@@ -18,8 +21,18 @@ jobs:
     name: Windows (NSIS .exe + .msi)
     runs-on: windows-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - name: Checkout repository (SHA-256)
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          git init --object-format=sha256
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          AUTH="$(printf 'x-access-token:%s' "${GITHUB_TOKEN}" | base64 | tr -d '\r\n')"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH}" \
+            fetch --no-tags --depth 1 origin "+${GITHUB_REF}"
+          git checkout --detach FETCH_HEAD
 
       - name: Setup Node.js 22
         uses: actions/setup-node@v4
@@ -67,8 +80,18 @@ jobs:
     name: Linux (AppImage + deb + rpm)
     runs-on: ubuntu-22.04
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - name: Checkout repository (SHA-256)
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          git init --object-format=sha256
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          AUTH="$(printf 'x-access-token:%s' "${GITHUB_TOKEN}" | base64 | tr -d '\r\n')"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH}" \
+            fetch --no-tags --depth 1 origin "+${GITHUB_REF}"
+          git checkout --detach FETCH_HEAD
 
       - name: Install Tauri v2 Linux system dependencies
         run: |
@@ -135,8 +158,18 @@ jobs:
     name: Android (arm64 .apk)
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - name: Checkout repository (SHA-256)
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          git init --object-format=sha256
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          AUTH="$(printf 'x-access-token:%s' "${GITHUB_TOKEN}" | base64 | tr -d '\r\n')"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH}" \
+            fetch --no-tags --depth 1 origin "+${GITHUB_REF}"
+          git checkout --detach FETCH_HEAD
 
       - name: Setup Java 17
         uses: actions/setup-java@v4
