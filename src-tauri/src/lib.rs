@@ -18,8 +18,9 @@ pub mod commands {
 
     use tauri::Manager;
 
-    use crate::library::{self, LibraryOverview};
-    use crate::state::{AppSettings, BookStatus};
+    use crate::epub::LoadedChapter;
+    use crate::library::{self, BookStructureView, LibraryOverview};
+    use crate::state::{AppSettings, BookStatus, WordAnchor};
     use crate::HealthCheckResult;
 
     fn resolve_config_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
@@ -118,6 +119,36 @@ pub mod commands {
         let cfg_dir = resolve_config_dir(&app)?;
         library::save_app_settings(&cfg_dir, settings).map_err(Into::into)
     }
+
+    #[tauri::command]
+    pub fn get_book_structure(
+        app: tauri::AppHandle,
+        sha256: String,
+    ) -> Result<BookStructureView, String> {
+        let cfg_dir = resolve_config_dir(&app)?;
+        library::get_book_structure(&cfg_dir, &sha256).map_err(Into::into)
+    }
+
+    #[tauri::command]
+    pub fn get_book_chapter(
+        app: tauri::AppHandle,
+        sha256: String,
+        spine_index: usize,
+    ) -> Result<LoadedChapter, String> {
+        let cfg_dir = resolve_config_dir(&app)?;
+        library::get_book_chapter(&cfg_dir, &sha256, spine_index).map_err(Into::into)
+    }
+
+    #[tauri::command]
+    pub fn update_reading_progress(
+        app: tauri::AppHandle,
+        sha256: String,
+        anchor: WordAnchor,
+        reached_end: bool,
+    ) -> Result<LibraryOverview, String> {
+        let cfg_dir = resolve_config_dir(&app)?;
+        library::update_reading_progress(&cfg_dir, &sha256, anchor, reached_end).map_err(Into::into)
+    }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -135,6 +166,9 @@ pub fn run() {
             commands::clear_book_cover,
             commands::set_book_status,
             commands::save_app_settings,
+            commands::get_book_structure,
+            commands::get_book_chapter,
+            commands::update_reading_progress,
         ])
         .run(tauri::generate_context!())
         .expect("error while running RSVPreader");

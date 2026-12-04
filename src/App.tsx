@@ -1,6 +1,8 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { BookOpen, Library, Settings, Zap } from "lucide-react";
 import { LibraryView } from "./components/LibraryView";
+import { ReaderView } from "./components/ReaderView";
+import type { ChapterWordToken } from "./domain/chapterTokenizer";
 import {
   DEFAULT_SETTINGS,
   type AppLanguage,
@@ -9,8 +11,10 @@ import {
   type BookStatus,
   type LibraryBookView,
   type LibraryOverview,
+  type ReaderSettings,
   type ReaderViewMode,
   type StartupBehavior,
+  type WordAnchor,
 } from "./domain/types";
 import { I18nProvider, useI18n } from "./i18n";
 import {
@@ -26,6 +30,7 @@ import {
   setBookStatus,
   setBrowserPreviewBookCover,
   updateBookMetadata,
+  updateReadingProgress,
   type HealthCheckResult,
 } from "./services/backend";
 
@@ -35,12 +40,15 @@ function AppContent({
   overview,
   settings,
   activeBook,
+  highlightedAnchor,
+  rsvpSelectedWordText,
   busy,
   error,
   health,
   activeTab,
   setActiveTab,
   onUpdateSettings,
+  onUpdateReaderSettings,
   onConnectFolder,
   onRescan,
   onAddEpubTauri,
@@ -51,16 +59,21 @@ function AppContent({
   onUploadCoverFile,
   onClearCover,
   onChangeStatus,
+  onSaveProgress,
+  onSelectWordForRsvp,
 }: {
   overview: LibraryOverview | null;
   settings: AppSettings;
   activeBook: LibraryBookView | null;
+  highlightedAnchor: WordAnchor | null;
+  rsvpSelectedWordText: string | null;
   busy: boolean;
   error: string | null;
   health: HealthCheckResult | null;
   activeTab: ActiveTab;
   setActiveTab: (tab: ActiveTab) => void;
   onUpdateSettings: (next: AppSettings) => void;
+  onUpdateReaderSettings: (next: ReaderSettings) => void;
   onConnectFolder: () => Promise<void>;
   onRescan: () => Promise<void>;
   onAddEpubTauri: () => Promise<void>;
@@ -76,6 +89,16 @@ function AppContent({
   onUploadCoverFile: (sha256: string, file: File) => Promise<void>;
   onClearCover: (sha256: string) => Promise<void>;
   onChangeStatus: (sha256: string, status: BookStatus) => Promise<void>;
+  onSaveProgress: (
+    sha256: string,
+    anchor: WordAnchor,
+    reachedEnd: boolean
+  ) => Promise<void>;
+  onSelectWordForRsvp: (
+    anchor: WordAnchor,
+    tokens: ChapterWordToken[],
+    startImmediately: boolean
+  ) => void;
 }) {
   const { t, language, setLanguage } = useI18n();
 
@@ -160,23 +183,26 @@ function AppContent({
         )}
 
         {activeTab === "reader" && (
-          <section className="card">
-            <h1>{t.reader.title}</h1>
-            {activeBook ? (
-              <p>
-                <strong>{t.reader.activeBookLabel}:</strong> {activeBook.title}{" "}
-                <span className="muted">({activeBook.author})</span>
-              </p>
-            ) : (
-              <p className="muted">{t.reader.noBookSelected}</p>
-            )}
-            <p className="muted">{t.reader.placeholder}</p>
-          </section>
+          <ReaderView
+            book={activeBook}
+            readerSettings={settings.reader}
+            highlightedAnchor={highlightedAnchor}
+            onBackToLibrary={() => setActiveTab("library")}
+            onUpdateReaderSettings={onUpdateReaderSettings}
+            onSaveProgress={onSaveProgress}
+            onSelectWordForRsvp={onSelectWordForRsvp}
+          />
         )}
 
         {activeTab === "rsvp" && (
           <section className="card">
             <h1>{t.rsvp.title}</h1>
+            {activeBook && rsvpSelectedWordText && (
+              <p>
+                <strong>{activeBook.title}</strong> — {t.reader.selectedWordLabel}:{" "}
+                <strong>„{rsvpSelectedWordText}“</strong>
+              </p>
+            )}
             <p className="muted">{t.rsvp.placeholder}</p>
           </section>
         )}
@@ -326,10 +352,16 @@ export function App() {
   const [overview, setOverview] = useState<LibraryOverview | null>(null);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [activeBookSha, setActiveBookSha] = useState<string | null>(null);
+  const [highlightedAnchor, setHighlightedAnchor] =
+    useState<WordAnchor | null>(null);
+  const [rsvpSelectedWordText, setRsvpSelectedWordText] = useState<
+    string | null
+  >(null);
   const [activeTab, setActiveTab] = useState<ActiveTab>("library");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [health, setHealth] = useState<HealthCheckResult | null>(null);
+  const startupHandledRef = useRef(false);
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", settings.theme);
@@ -346,6 +378,22 @@ export function App() {
         if (!active) return;
         setOverview(data);
         setSettings(data.settings);
+
+        if (
+          !startupHandledRef.current &&
+          data.settings.startupBehavior === "resume" &&
+          data.lastOpenedBookSha256
+        ) {
+          const lastBook = data.books.find(
+            (b) => b.sha256 === data.lastOpenedBookSha256
+          );
+          if (lastBook) {
+            setActiveBookSha(lastBook.sha256);
+            setHighlightedAnchor(lastBook.progress?.anchor ?? null);
+            setActiveTab("reader");
+          }
+        }
+        startupHandledRef.current = true;
       })
       .catch((err: unknown) => {
         if (active) setError(String(err));
@@ -370,16 +418,56 @@ export function App() {
     }
   };
 
-  const handleUpdateSettings = (next: AppSettings) => {
+  const handleUpdateSettings = useCallback((next: AppSettings) => {
     setSettings(next);
     void saveAppSettings(next).catch((err: unknown) => {
       setError(err instanceof Error ? err.message : String(err));
     });
-  };
+  }, []);
+
+  const handleUpdateReaderSettings = useCallback(
+    (nextReader: ReaderSettings) => {
+      setSettings((prev) => {
+        const next = { ...prev, reader: nextReader };
+        void saveAppSettings(next).catch((err: unknown) => {
+          setError(err instanceof Error ? err.message : String(err));
+        });
+        return next;
+      });
+    },
+    []
+  );
 
   const handleSetLanguage = (language: AppLanguage) => {
     handleUpdateSettings({ ...settings, language });
   };
+
+  const handleSaveProgress = useCallback(
+    async (sha256: string, anchor: WordAnchor, reachedEnd: boolean) => {
+      try {
+        const updated = await updateReadingProgress(sha256, anchor, reachedEnd);
+        setOverview(updated);
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
+    },
+    []
+  );
+
+  const handleSelectWordForRsvp = useCallback(
+    (
+      anchor: WordAnchor,
+      tokens: ChapterWordToken[],
+      startImmediately: boolean
+    ) => {
+      setHighlightedAnchor(anchor);
+      setRsvpSelectedWordText(tokens[anchor.wordIndex]?.text ?? null);
+      if (startImmediately) {
+        setActiveTab("rsvp");
+      }
+    },
+    []
+  );
 
   const activeBook =
     overview?.books.find((b) => b.sha256 === activeBookSha) ?? null;
@@ -390,12 +478,15 @@ export function App() {
         overview={overview}
         settings={settings}
         activeBook={activeBook}
+        highlightedAnchor={highlightedAnchor}
+        rsvpSelectedWordText={rsvpSelectedWordText}
         busy={busy}
         error={error}
         health={health}
         activeTab={activeTab}
         setActiveTab={setActiveTab}
         onUpdateSettings={handleUpdateSettings}
+        onUpdateReaderSettings={handleUpdateReaderSettings}
         onConnectFolder={() => runAction(() => pickAndSetLibraryDirectory())}
         onRescan={() => runAction(() => rescanLibrary())}
         onAddEpubTauri={() => runAction(() => pickAndAddEpubFile())}
@@ -404,6 +495,8 @@ export function App() {
         }
         onOpenBook={(book) => {
           setActiveBookSha(book.sha256);
+          setHighlightedAnchor(book.progress?.anchor ?? null);
+          setRsvpSelectedWordText(null);
           setActiveTab("reader");
         }}
         onSaveMetadata={(sha, title, author, reset) =>
@@ -417,6 +510,8 @@ export function App() {
         onChangeStatus={(sha, status) =>
           runAction(() => setBookStatus(sha, status))
         }
+        onSaveProgress={handleSaveProgress}
+        onSelectWordForRsvp={handleSelectWordForRsvp}
       />
     </I18nProvider>
   );

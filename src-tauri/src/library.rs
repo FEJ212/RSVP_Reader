@@ -6,7 +6,10 @@ use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use walkdir::WalkDir;
 
-use crate::epub::{compute_file_sha256, cover_bytes_to_data_url, parse_epub_metadata};
+use crate::epub::{
+    compute_file_sha256, cover_bytes_to_data_url, load_epub_chapter, parse_epub_metadata,
+    parse_epub_structure, ChapterSummary, LoadedChapter, TocItem,
+};
 use crate::error::{AppError, AppResult};
 use crate::state::{
     load_library_state, load_local_config, read_cached_epub_cover, read_custom_cover,
@@ -42,9 +45,20 @@ pub struct LibraryBookView {
 #[serde(rename_all = "camelCase")]
 pub struct LibraryOverview {
     pub library_directory: Option<String>,
+    pub last_opened_book_sha256: Option<String>,
     pub books: Vec<LibraryBookView>,
     pub settings: AppSettings,
     pub skipped_files: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BookStructureView {
+    pub sha256: String,
+    pub title: String,
+    pub author: String,
+    pub chapters: Vec<ChapterSummary>,
+    pub toc: Vec<TocItem>,
 }
 
 /// Resolves the storage root for `.rsvpreader/state.json`:
@@ -199,6 +213,7 @@ pub fn scan_library(config_dir: &Path) -> AppResult<LibraryOverview> {
 
     Ok(LibraryOverview {
         library_directory: library_dir.map(|p| p.to_string_lossy().into_owned()),
+        last_opened_book_sha256: cfg.last_opened_book_sha256,
         books,
         settings: state.settings,
         skipped_files,
@@ -410,6 +425,128 @@ pub fn save_app_settings(config_dir: &Path, settings: AppSettings) -> AppResult<
     state.settings = settings.clone();
     save_library_state(&state_root, &mut state)?;
     Ok(settings)
+}
+
+pub fn get_book_structure(config_dir: &Path, sha256: &str) -> AppResult<BookStructureView> {
+    validate_sha256_key(sha256)?;
+    let epub_path = resolve_book_path(config_dir, sha256)?;
+    let parsed = parse_epub_structure(&epub_path)?;
+
+    let (state_root, mut state) = load_active_state(config_dir)?;
+    let now = Utc::now().to_rfc3339();
+    let (title, author) = if let Some(entry) = state.books.get_mut(sha256) {
+        entry.last_opened_at = Some(now.clone());
+        entry.updated_at = now;
+        let t = entry
+            .metadata_override
+            .as_ref()
+            .and_then(|o| o.title.clone())
+            .unwrap_or_else(|| parsed.title.clone());
+        let a = entry
+            .metadata_override
+            .as_ref()
+            .and_then(|o| o.author.clone())
+            .unwrap_or_else(|| parsed.author.clone());
+        (t, a)
+    } else {
+        (parsed.title.clone(), parsed.author.clone())
+    };
+    save_library_state(&state_root, &mut state)?;
+
+    let mut cfg = load_local_config(config_dir)?;
+    cfg.last_opened_book_sha256 = Some(sha256.to_string());
+    save_local_config(config_dir, &cfg)?;
+
+    Ok(BookStructureView {
+        sha256: sha256.to_string(),
+        title,
+        author,
+        chapters: parsed.chapters,
+        toc: parsed.toc,
+    })
+}
+
+pub fn get_book_chapter(
+    config_dir: &Path,
+    sha256: &str,
+    spine_index: usize,
+) -> AppResult<LoadedChapter> {
+    validate_sha256_key(sha256)?;
+    let epub_path = resolve_book_path(config_dir, sha256)?;
+    load_epub_chapter(&epub_path, spine_index)
+}
+
+pub fn update_reading_progress(
+    config_dir: &Path,
+    sha256: &str,
+    anchor: WordAnchor,
+    reached_end: bool,
+) -> AppResult<LibraryOverview> {
+    validate_sha256_key(sha256)?;
+    let (state_root, mut state) = load_active_state(config_dir)?;
+
+    let entry = state
+        .books
+        .get_mut(sha256)
+        .ok_or_else(|| AppError::NotFound(format!("Book not found: {sha256}")))?;
+
+    let percentage = compute_global_percentage(
+        &entry.chapter_word_counts,
+        entry.total_words,
+        &anchor,
+        reached_end,
+    );
+    let now = Utc::now().to_rfc3339();
+    let is_completed = reached_end || percentage >= 99.5;
+
+    entry.status = if is_completed {
+        BookStatus::Completed
+    } else {
+        BookStatus::Reading
+    };
+    entry.progress = Some(ReadingProgress {
+        anchor,
+        percentage: if is_completed { 100.0 } else { percentage },
+        updated_at: now.clone(),
+    });
+    entry.last_opened_at = Some(now.clone());
+    entry.updated_at = now;
+
+    save_library_state(&state_root, &mut state)?;
+    scan_library(config_dir)
+}
+
+fn compute_global_percentage(
+    chapter_word_counts: &[u64],
+    total_words: u64,
+    anchor: &WordAnchor,
+    reached_end: bool,
+) -> f64 {
+    if reached_end || total_words == 0 {
+        return 100.0;
+    }
+    let words_before: u64 = chapter_word_counts
+        .iter()
+        .take(anchor.spine_index)
+        .copied()
+        .sum();
+    let current_chapter_cap = chapter_word_counts
+        .get(anchor.spine_index)
+        .copied()
+        .unwrap_or(0);
+    let words_in_chapter = (anchor.word_index as u64).min(current_chapter_cap);
+    let read_words = words_before.saturating_add(words_in_chapter);
+    ((read_words as f64 / total_words as f64) * 100.0).clamp(0.0, 100.0)
+}
+
+fn resolve_book_path(config_dir: &Path, sha256: &str) -> AppResult<PathBuf> {
+    let overview = scan_library(config_dir)?;
+    overview
+        .books
+        .into_iter()
+        .find(|b| b.sha256 == sha256)
+        .map(|b| PathBuf::from(b.absolute_path))
+        .ok_or_else(|| AppError::NotFound(format!("EPUB file not found for book {sha256}")))
 }
 
 fn load_active_state(config_dir: &Path) -> AppResult<(PathBuf, LibraryStateFile)> {
@@ -631,5 +768,52 @@ mod tests {
             .starts_with("data:image/webp;base64,"));
         assert_eq!(moved_book.status, BookStatus::Completed);
         assert_eq!(moved_book.percentage, 100.0);
+    }
+
+    #[test]
+    fn updates_reading_progress_and_auto_completes_at_end() {
+        let config_dir = tempdir().unwrap();
+        let lib_dir = tempdir().unwrap();
+
+        let epub_path = lib_dir.path().join("story.epub");
+        write_sample_epub(
+            &epub_path,
+            "Short Story",
+            "Author",
+            "One two three four five six seven eight nine ten.",
+        );
+
+        let initial = set_library_directory(config_dir.path(), lib_dir.path()).unwrap();
+        let sha = initial.books[0].sha256.clone();
+
+        // Mid-chapter progress transitions New -> Reading
+        let mid = update_reading_progress(
+            config_dir.path(),
+            &sha,
+            WordAnchor {
+                spine_index: 0,
+                word_index: 5,
+                char_offset: 0,
+            },
+            false,
+        )
+        .unwrap();
+        assert_eq!(mid.books[0].status, BookStatus::Reading);
+        assert!((mid.books[0].percentage - 50.0).abs() < 0.5);
+
+        // Reaching end automatically transitions Reading -> Completed (100%)
+        let done = update_reading_progress(
+            config_dir.path(),
+            &sha,
+            WordAnchor {
+                spine_index: 0,
+                word_index: 9,
+                char_offset: 0,
+            },
+            true,
+        )
+        .unwrap();
+        assert_eq!(done.books[0].status, BookStatus::Completed);
+        assert_eq!(done.books[0].percentage, 100.0);
     }
 }

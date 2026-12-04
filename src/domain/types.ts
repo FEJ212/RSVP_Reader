@@ -51,9 +51,37 @@ export interface LibraryBookView {
 
 export interface LibraryOverview {
   libraryDirectory: string | null;
+  lastOpenedBookSha256: string | null;
   books: LibraryBookView[];
   settings: AppSettings;
   skippedFiles: string[];
+}
+
+export interface TocItem {
+  title: string;
+  spineIndex: number;
+  href: string;
+}
+
+export interface ChapterSummary {
+  spineIndex: number;
+  title: string;
+  wordCount: number;
+}
+
+export interface BookStructureView {
+  sha256: string;
+  title: string;
+  author: string;
+  chapters: ChapterSummary[];
+  toc: TocItem[];
+}
+
+export interface LoadedChapter {
+  spineIndex: number;
+  title: string;
+  sanitizedHtml: string;
+  wordCount: number;
 }
 
 export interface RsvpToken {
