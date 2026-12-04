@@ -71,7 +71,23 @@ export function ReaderView({
   const [error, setError] = useState<string | null>(null);
   const [tocOpen, setTocOpen] = useState(false);
   const [pickWordMode, setPickWordMode] = useState(false);
+  const [pendingPickAnchor, setPendingPickAnchor] = useState<WordAnchor | null>(
+    null
+  );
   const [selectedAnchor, setSelectedAnchor] = useState<WordAnchor | null>(null);
+  const [isMobileOrTouch, setIsMobileOrTouch] = useState<boolean>(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return false;
+    return window.matchMedia("(max-width: 640px), (pointer: coarse)").matches;
+  });
+
+  useEffect(() => {
+    if (typeof window === "undefined" || !window.matchMedia) return;
+    const mq = window.matchMedia("(max-width: 640px), (pointer: coarse)");
+    const sync = () => setIsMobileOrTouch(mq.matches);
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
 
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const paginatedViewportRef = useRef<HTMLDivElement | null>(null);
@@ -81,14 +97,17 @@ export function ReaderView({
   const [totalPages, setTotalPages] = useState(1);
 
   const pendingScrollTargetRef = useRef<WordAnchor | null>(null);
+  const lastAppliedExternalAnchorRef = useRef<WordAnchor | null>(null);
   const progressTimerRef = useRef<number | null>(null);
+  const touchStartRef = useRef<{ x: number; y: number } | null>(null);
 
   const tokenized = useMemo(() => {
     if (!chapter) return null;
     return tokenizeSanitizedChapter(chapter.spineIndex, chapter.sanitizedHtml);
   }, [chapter]);
 
-  const effectiveHighlight = selectedAnchor ?? highlightedAnchor;
+  const effectiveHighlight =
+    pickWordMode && pendingPickAnchor ? pendingPickAnchor : selectedAnchor;
   const bookSha = book?.sha256 ?? null;
 
   // Load book structure when book changes
@@ -106,6 +125,7 @@ export function ReaderView({
     setTocOpen(false);
 
     const initialAnchor = highlightedAnchor ?? book.progress?.anchor ?? null;
+    lastAppliedExternalAnchorRef.current = highlightedAnchor;
     const targetSpine = initialAnchor?.spineIndex ?? 0;
     pendingScrollTargetRef.current = initialAnchor;
     setSelectedAnchor(initialAnchor);
@@ -137,24 +157,30 @@ export function ReaderView({
   useEffect(() => {
     if (startInPickWordMode) {
       setPickWordMode(true);
+      setPendingPickAnchor(null);
       onConsumePickWordMode();
     }
   }, [startInPickWordMode, onConsumePickWordMode]);
 
-  // React to external highlightedAnchor (e.g. returning from RSVP mode)
+  // React ONLY when a genuinely new external highlightedAnchor arrives (e.g. returning from RSVP)
   useEffect(() => {
-    if (!highlightedAnchor || !structure) return;
+    if (
+      !highlightedAnchor ||
+      !structure ||
+      highlightedAnchor === lastAppliedExternalAnchorRef.current
+    ) {
+      return;
+    }
+    lastAppliedExternalAnchorRef.current = highlightedAnchor;
     pendingScrollTargetRef.current = highlightedAnchor;
     setSelectedAnchor(highlightedAnchor);
-    if (highlightedAnchor.spineIndex !== spineIndex) {
-      setSpineIndex(
-        Math.min(
-          highlightedAnchor.spineIndex,
-          Math.max(0, structure.chapters.length - 1)
-        )
-      );
-    }
-  }, [highlightedAnchor, spineIndex, structure]);
+    setSpineIndex(
+      Math.min(
+        highlightedAnchor.spineIndex,
+        Math.max(0, structure.chapters.length - 1)
+      )
+    );
+  }, [highlightedAnchor, structure]);
 
   // Load chapter content when bookSha, structure, or spineIndex changes
   useEffect(() => {
@@ -364,6 +390,7 @@ export function ReaderView({
       );
       setSpineIndex(clamped);
       setCurrentPage(0);
+      setSelectedAnchor(null);
       setTocOpen(false);
       if (scrollContainerRef.current) {
         scrollContainerRef.current.scrollTop = 0;
@@ -418,29 +445,64 @@ export function ReaderView({
     }
   }, [currentPage, savePaginatedPosition, spineIndex, goToChapter]);
 
-  // Keyboard navigation in Paginated mode
+  // Keyboard navigation: Left/Right in Paginated mode, Up/Down/PageUp/PageDown in Scroll mode
   useEffect(() => {
-    if (readerSettings.viewMode !== "paginated") return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement) return;
-      if (e.key === "ArrowRight" || e.key === "PageDown") {
+      if (
+        e.target instanceof HTMLInputElement ||
+        e.target instanceof HTMLTextAreaElement ||
+        tocOpen
+      ) {
+        return;
+      }
+
+      if (readerSettings.viewMode === "paginated") {
+        if (e.key === "ArrowRight" || e.key === "PageDown") {
+          e.preventDefault();
+          handleNextPage();
+        } else if (e.key === "ArrowLeft" || e.key === "PageUp") {
+          e.preventDefault();
+          handlePrevPage();
+        }
+        return;
+      }
+
+      // Continuous Scroll mode keyboard scrolling (ArrowUp / ArrowDown / PageUp / PageDown)
+      const pane = scrollContainerRef.current;
+      if (!pane) return;
+      const behavior: ScrollBehavior = e.repeat ? "auto" : "smooth";
+      if (e.key === "ArrowDown") {
         e.preventDefault();
-        handleNextPage();
-      } else if (e.key === "ArrowLeft" || e.key === "PageUp") {
+        pane.scrollBy({ top: 96, behavior });
+      } else if (e.key === "ArrowUp") {
         e.preventDefault();
-        handlePrevPage();
+        pane.scrollBy({ top: -96, behavior });
+      } else if (e.key === "PageDown") {
+        e.preventDefault();
+        pane.scrollBy({ top: Math.round(pane.clientHeight * 0.82), behavior });
+      } else if (e.key === "PageUp") {
+        e.preventDefault();
+        pane.scrollBy({ top: -Math.round(pane.clientHeight * 0.82), behavior });
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [readerSettings.viewMode, handleNextPage, handlePrevPage]);
+  }, [readerSettings.viewMode, tocOpen, handleNextPage, handlePrevPage]);
 
-  // Word click handler: select & highlight word (or jump straight to RSVP in pickWordMode)
+  // Word click handler:
+  // - Desktop (non-touch > 640px): clicking any word directly starts RSVP immediately (unless user dragged a text selection).
+  // - Mobile / touch (or explicit pickWordMode): requires RSVP button first, then highlights word for confirmation.
   const handleContentClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!tokenized) return;
+    if (isMobileOrTouch && !pickWordMode) return;
+
+    const dragSelection = window.getSelection()?.toString().trim();
+    if (dragSelection) return;
+
     const target = (e.target as HTMLElement | null)?.closest<HTMLElement>(
       ".rsvp-word"
     );
-    if (!target || !tokenized) return;
+    if (!target) return;
     const wordIndex = Number(target.dataset.w);
     if (!Number.isFinite(wordIndex)) return;
     const token = tokenized.tokens[wordIndex];
@@ -451,14 +513,77 @@ export function ReaderView({
       wordIndex,
       charOffset: token.charOffset,
     };
+
+    if (pickWordMode && isMobileOrTouch) {
+      // Mobile two-step confirmation to avoid accidental misclicks
+      setPendingPickAnchor(anchor);
+      setSelectedAnchor(anchor);
+      return;
+    }
+
+    // Desktop direct click (or desktop pickWordMode): launch RSVP immediately from this word
     setSelectedAnchor(anchor);
     scheduleProgressSave(anchor);
+    setPickWordMode(false);
+    setPendingPickAnchor(null);
+    onSelectWordForRsvp(anchor, tokenized.tokens, true);
+  };
 
-    if (pickWordMode) {
-      setPickWordMode(false);
-      onSelectWordForRsvp(anchor, tokenized.tokens, true);
-    } else {
-      onSelectWordForRsvp(anchor, tokenized.tokens, false);
+  const handleConfirmPendingRsvp = () => {
+    if (!tokenized || !pendingPickAnchor) return;
+    scheduleProgressSave(pendingPickAnchor);
+    setPickWordMode(false);
+    const chosen = pendingPickAnchor;
+    setPendingPickAnchor(null);
+    onSelectWordForRsvp(chosen, tokenized.tokens, true);
+  };
+
+  const handleCancelPickMode = () => {
+    setPickWordMode(false);
+    setPendingPickAnchor(null);
+  };
+
+  // Start RSVP immediately from the current visible word / bookmarked word
+  const handleStartRsvpFromCurrent = () => {
+    if (!tokenized) return;
+    const fallbackWord =
+      selectedAnchor && selectedAnchor.spineIndex === spineIndex
+        ? selectedAnchor.wordIndex
+        : 0;
+    const token = tokenized.tokens[fallbackWord] ?? tokenized.tokens[0];
+    const anchor: WordAnchor = {
+      spineIndex,
+      wordIndex: token?.wordIndex ?? 0,
+      charOffset: token?.charOffset ?? 0,
+    };
+    setPickWordMode(false);
+    setPendingPickAnchor(null);
+    onSelectWordForRsvp(anchor, tokenized.tokens, true);
+  };
+
+  // Horizontal touch swipe gestures for Paginated mode on Android / mobile
+  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (pickWordMode || e.touches.length !== 1) return;
+    const touch = e.touches[0];
+    if (!touch) return;
+    touchStartRef.current = { x: touch.clientX, y: touch.clientY };
+  };
+
+  const handleTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (pickWordMode || !touchStartRef.current) return;
+    const touch = e.changedTouches[0];
+    const start = touchStartRef.current;
+    touchStartRef.current = null;
+    if (!touch) return;
+
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+    if (Math.abs(dx) >= 48 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+      if (dx < 0) {
+        handleNextPage();
+      } else {
+        handlePrevPage();
+      }
     }
   };
 
@@ -498,9 +623,11 @@ export function ReaderView({
   const chapterCount = structure?.chapters.length ?? 1;
   const isLastChapter = spineIndex >= chapterCount - 1;
   const isLastPageOfBook = isLastChapter && currentPage >= totalPages - 1;
-  const selectedToken =
-    tokenized && effectiveHighlight?.spineIndex === spineIndex
-      ? tokenized.tokens[effectiveHighlight.wordIndex]
+  const pendingPickToken =
+    tokenized &&
+    pendingPickAnchor &&
+    pendingPickAnchor.spineIndex === spineIndex
+      ? tokenized.tokens[pendingPickAnchor.wordIndex]
       : null;
 
   const pageStride = viewportWidth + PAGINATED_GAP_PX;
@@ -580,15 +707,18 @@ export function ReaderView({
             <button
               type="button"
               className="btn btn-secondary btn-sm"
-              onClick={() => setPickWordMode(false)}
+              onClick={handleCancelPickMode}
             >
               {t.reader.cancelWordPick}
             </button>
           ) : (
             <button
               type="button"
-              className="btn btn-primary btn-sm"
-              onClick={() => setPickWordMode(true)}
+              className="btn btn-accent-orp btn-sm"
+              onClick={() => {
+                setPendingPickAnchor(null);
+                setPickWordMode(true);
+              }}
             >
               <Zap size={14} />
               {t.reader.chooseWordForRsvp}
@@ -599,36 +729,44 @@ export function ReaderView({
 
       {pickWordMode && (
         <div className="reader-banner reader-banner-rsvp">
-          <Zap size={16} />
-          <span>{t.reader.rsvpPickPrompt}</span>
-        </div>
-      )}
-
-      {!pickWordMode && selectedToken && selectedToken.kind === "word" && (
-        <div className="reader-banner reader-banner-info">
-          <span>
-            {t.reader.selectedWordLabel}: <strong>„{selectedToken.text}“</strong>
-          </span>
-          {tokenized && (
+          <div className="reader-banner-rsvp-left">
+            <Zap size={16} />
+            {pendingPickToken ? (
+              <span>
+                {t.reader.selectedWordLabel}:{" "}
+                <strong>„{pendingPickToken.text}“</strong>
+              </span>
+            ) : (
+              <span>{t.reader.rsvpPickPrompt}</span>
+            )}
+          </div>
+          <div className="button-row">
+            {pendingPickToken ? (
+              <button
+                type="button"
+                className="btn btn-accent-orp btn-sm"
+                onClick={handleConfirmPendingRsvp}
+              >
+                <Zap size={14} />
+                {t.reader.confirmStartRsvp}
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-secondary btn-sm"
+                onClick={handleStartRsvpFromCurrent}
+              >
+                {t.reader.startRsvpHere}
+              </button>
+            )}
             <button
               type="button"
-              className="btn btn-primary btn-sm"
-              onClick={() =>
-                onSelectWordForRsvp(
-                  {
-                    spineIndex,
-                    wordIndex: selectedToken.wordIndex,
-                    charOffset: selectedToken.charOffset,
-                  },
-                  tokenized.tokens,
-                  true
-                )
-              }
+              className="btn btn-ghost btn-sm"
+              onClick={handleCancelPickMode}
             >
-              <Zap size={14} />
-              {t.reader.startRsvpFromWord}
+              {t.reader.cancelWordPick}
             </button>
-          )}
+          </div>
         </div>
       )}
 
@@ -703,6 +841,8 @@ export function ReaderView({
             <div
               ref={paginatedViewportRef}
               className="reader-paginated-viewport"
+              onTouchStart={handleTouchStart}
+              onTouchEnd={handleTouchEnd}
             >
               <div
                 ref={paginatedContentRef}

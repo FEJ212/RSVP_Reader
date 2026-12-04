@@ -107,7 +107,7 @@ impl Default for AppSettings {
             rsvp: RsvpSettings {
                 wpm: 300,
                 font_size_px: 48,
-                orp_color: "#dc2626".to_string(),
+                orp_color: "#c83e2b".to_string(),
                 show_reticle: true,
                 punctuation_pause_factor: 1.8,
                 long_word_pause_factor: 1.3,

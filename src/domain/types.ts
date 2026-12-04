@@ -126,7 +126,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   rsvp: {
     wpm: 300,
     fontSizePx: 48,
-    orpColor: "#dc2626",
+    orpColor: "#c83e2b",
     showReticle: true,
     punctuationPauseFactor: 1.8,
     longWordPauseFactor: 1.3,

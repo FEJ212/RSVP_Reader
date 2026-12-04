@@ -580,6 +580,86 @@ export function RsvpView({
         </div>
 
         <div className="rsvp-transport">
+          <div className="rsvp-transport-group rsvp-transport-left">
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm rsvp-desktop-jump"
+              onClick={() =>
+                jumpToWord(findPreviousParagraphIndex(tokens, wordIndex))
+              }
+              title={t.rsvp.prevParagraph}
+              aria-label={t.rsvp.prevParagraph}
+            >
+              <SkipBack size={16} />
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm rsvp-desktop-jump"
+              onClick={() =>
+                jumpToWord(findPreviousSentenceIndex(tokens, wordIndex))
+              }
+              title={t.rsvp.prevSentence}
+              aria-label={t.rsvp.prevSentence}
+            >
+              <ChevronsLeft size={17} />
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => jumpToWord(wordIndex - 1)}
+              title={t.rsvp.prevWord}
+              aria-label={t.rsvp.prevWord}
+            >
+              <ChevronLeft size={17} />
+            </button>
+          </div>
+
+          <button
+            type="button"
+            className="btn btn-primary rsvp-play-btn"
+            onClick={togglePlay}
+            disabled={loading || tokens.length === 0}
+          >
+            {isPlaying ? <Pause size={18} /> : <Play size={18} />}
+            {isPlaying ? t.rsvp.pause : t.rsvp.play}
+          </button>
+
+          <div className="rsvp-transport-group rsvp-transport-right">
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm"
+              onClick={() => jumpToWord(wordIndex + 1)}
+              title={t.rsvp.nextWord}
+              aria-label={t.rsvp.nextWord}
+            >
+              <ChevronRight size={17} />
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm rsvp-desktop-jump"
+              onClick={() =>
+                jumpToWord(findNextSentenceIndex(tokens, wordIndex))
+              }
+              title={t.rsvp.nextSentence}
+              aria-label={t.rsvp.nextSentence}
+            >
+              <ChevronsRight size={17} />
+            </button>
+            <button
+              type="button"
+              className="btn btn-ghost btn-sm rsvp-desktop-jump"
+              onClick={() =>
+                jumpToWord(findNextParagraphIndex(tokens, wordIndex))
+              }
+              title={t.rsvp.nextParagraph}
+              aria-label={t.rsvp.nextParagraph}
+            >
+              <SkipForward size={16} />
+            </button>
+          </div>
+        </div>
+
+        <div className="rsvp-transport-secondary">
           <button
             type="button"
             className="btn btn-ghost btn-sm"
@@ -601,35 +681,6 @@ export function RsvpView({
             aria-label={t.rsvp.prevSentence}
           >
             <ChevronsLeft size={17} />
-          </button>
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={() => jumpToWord(wordIndex - 1)}
-            title={t.rsvp.prevWord}
-            aria-label={t.rsvp.prevWord}
-          >
-            <ChevronLeft size={17} />
-          </button>
-
-          <button
-            type="button"
-            className="btn btn-primary rsvp-play-btn"
-            onClick={togglePlay}
-            disabled={loading || tokens.length === 0}
-          >
-            {isPlaying ? <Pause size={18} /> : <Play size={18} />}
-            {isPlaying ? t.rsvp.pause : t.rsvp.play}
-          </button>
-
-          <button
-            type="button"
-            className="btn btn-ghost btn-sm"
-            onClick={() => jumpToWord(wordIndex + 1)}
-            title={t.rsvp.nextWord}
-            aria-label={t.rsvp.nextWord}
-          >
-            <ChevronRight size={17} />
           </button>
           <button
             type="button"

@@ -38,7 +38,13 @@ import {
 
 type ActiveTab = "library" | "reader" | "rsvp" | "settings";
 
-const ORP_COLOR_PRESETS = ["#dc2626", "#ea580c", "#7c3aed", "#2563eb", "#059669"];
+const ORP_COLOR_PRESETS = ["#c83e2b", "#c26a19", "#2b6cb0", "#2e7d52", "#6b46c1"];
+
+const READER_FONT_OPTIONS = [
+  { key: "sans", value: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif' },
+  { key: "serif", value: 'Georgia, "Iowan Old Style", "Palatino Linotype", serif' },
+  { key: "mono", value: 'ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace' },
+] as const;
 
 function AppContent({
   overview,
@@ -131,7 +137,7 @@ function AppContent({
     <div className="app-shell">
       <header className="app-header">
         <div className="brand">
-          <span className="brand-badge" aria-hidden="true">
+          <span className="brand-mark" aria-hidden="true">
             R
           </span>
           <span>{t.appName}</span>
@@ -225,6 +231,8 @@ function AppContent({
         {activeTab === "settings" && (
           <section className="card">
             <h1>{t.settings.title}</h1>
+
+            <div className="settings-section-title">{t.settings.sectionGeneral}</div>
             <div className="settings-grid">
               <div className="setting-row">
                 <label>{t.settings.libraryDirLabel}</label>
@@ -284,6 +292,33 @@ function AppContent({
               </div>
 
               <div className="setting-row">
+                <label>{t.settings.startupLabel}</label>
+                <div className="segmented">
+                  <button
+                    type="button"
+                    className={
+                      settings.startupBehavior === "home" ? "active" : ""
+                    }
+                    onClick={() => setStartup("home")}
+                  >
+                    {t.settings.startupHome}
+                  </button>
+                  <button
+                    type="button"
+                    className={
+                      settings.startupBehavior === "resume" ? "active" : ""
+                    }
+                    onClick={() => setStartup("resume")}
+                  >
+                    {t.settings.startupResume}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="settings-section-title">{t.settings.sectionReader}</div>
+            <div className="settings-grid">
+              <div className="setting-row">
                 <label>{t.settings.readerModeLabel}</label>
                 <div className="segmented">
                   <button
@@ -308,28 +343,77 @@ function AppContent({
               </div>
 
               <div className="setting-row">
-                <label>{t.settings.startupLabel}</label>
+                <label>{t.settings.readerFontLabel}</label>
                 <div className="segmented">
-                  <button
-                    type="button"
-                    className={
-                      settings.startupBehavior === "home" ? "active" : ""
-                    }
-                    onClick={() => setStartup("home")}
-                  >
-                    {t.settings.startupHome}
-                  </button>
-                  <button
-                    type="button"
-                    className={
-                      settings.startupBehavior === "resume" ? "active" : ""
-                    }
-                    onClick={() => setStartup("resume")}
-                  >
-                    {t.settings.startupResume}
-                  </button>
+                  {READER_FONT_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      className={
+                        settings.reader.fontFamily === opt.value ? "active" : ""
+                      }
+                      onClick={() =>
+                        onUpdateReaderSettings({
+                          ...settings.reader,
+                          fontFamily: opt.value,
+                        })
+                      }
+                    >
+                      {opt.key === "sans"
+                        ? t.settings.fontSans
+                        : opt.key === "serif"
+                          ? t.settings.fontSerif
+                          : t.settings.fontMono}
+                    </button>
+                  ))}
                 </div>
               </div>
+
+              <div className="setting-row">
+                <label htmlFor="reader-font-size">
+                  {t.settings.readerFontSizeLabel}:{" "}
+                  <strong>{settings.reader.fontSizePx}px</strong>
+                </label>
+                <input
+                  id="reader-font-size"
+                  type="range"
+                  min={14}
+                  max={28}
+                  step={1}
+                  value={settings.reader.fontSizePx}
+                  onChange={(e) =>
+                    onUpdateReaderSettings({
+                      ...settings.reader,
+                      fontSizePx: Number(e.target.value),
+                    })
+                  }
+                />
+              </div>
+
+              <div className="setting-row">
+                <label htmlFor="reader-line-height">
+                  {t.settings.readerLineHeightLabel}:{" "}
+                  <strong>{settings.reader.lineHeight.toFixed(2)}</strong>
+                </label>
+                <input
+                  id="reader-line-height"
+                  type="range"
+                  min={1.3}
+                  max={2.1}
+                  step={0.05}
+                  value={settings.reader.lineHeight}
+                  onChange={(e) =>
+                    onUpdateReaderSettings({
+                      ...settings.reader,
+                      lineHeight: Number(e.target.value),
+                    })
+                  }
+                />
+              </div>
+            </div>
+
+            <div className="settings-section-title">{t.settings.sectionRsvp}</div>
+            <div className="settings-grid">
 
               <div className="setting-row">
                 <label htmlFor="wpm-range">
@@ -788,6 +872,12 @@ export function App() {
         activeTab={activeTab}
         setActiveTab={(tab) => {
           if (tab === "rsvp") {
+            // While reading a book, pressing RSVP in navigation enters explicit word-pick mode
+            // so normal reading never has accidental word selection taps.
+            if (activeTab === "reader" && activeBook) {
+              setRequestPickWordInReader(true);
+              return;
+            }
             setRsvpAutoStart(false);
           }
           setActiveTab(tab);
