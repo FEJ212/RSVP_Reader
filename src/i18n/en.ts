@@ -59,6 +59,10 @@ export const en = {
     markCompleted: "Mark as completed",
     resetProgress: "Reset to New",
     resetMetadata: "Reset title & author",
+    deleteBook: "Delete book",
+    deleteConfirmPrompt:
+      "Permanently delete this .epub file and its saved reading progress?",
+    deleteConfirmButton: "Yes, delete",
     cancel: "Cancel",
     save: "Save changes",
   },

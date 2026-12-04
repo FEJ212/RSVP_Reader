@@ -16,10 +16,10 @@ use crate::epub::{
 use crate::error::{AppError, AppResult};
 use crate::library::{BookStructureView, LibraryBookView, LibraryOverview};
 use crate::state::{
-    load_library_state, read_cached_epub_cover, read_custom_cover, remove_custom_cover,
-    save_cached_epub_cover, save_custom_cover, save_library_state, validate_sha256_key,
-    AppSettings, BookMetadataOverride, BookStateEntry, BookStatus, ReadingProgress, WordAnchor,
-    STATE_DIR_NAME,
+    load_library_state, read_cached_epub_cover, read_custom_cover, remove_cached_epub_cover,
+    remove_custom_cover, save_cached_epub_cover, save_custom_cover, save_library_state,
+    validate_sha256_key, AppSettings, BookMetadataOverride, BookStateEntry, BookStatus,
+    ReadingProgress, WordAnchor, STATE_DIR_NAME,
 };
 
 const ANDROID_CONFIG_FILE: &str = "android_config.json";
@@ -538,6 +538,35 @@ pub fn save_app_settings(config_dir: &Path, settings: AppSettings) -> AppResult<
     state.settings = settings.clone();
     save_library_state(config_dir, &mut state)?;
     Ok(settings)
+}
+
+pub fn delete_book(
+    app: &tauri::AppHandle,
+    config_dir: &Path,
+    sha256: &str,
+) -> AppResult<LibraryOverview> {
+    validate_sha256_key(sha256)?;
+    let mut cfg = load_android_config(config_dir)?;
+    let mut state = load_library_state(config_dir)?;
+
+    if let Some(uri) = cfg.uri_by_sha256.remove(sha256) {
+        let _ = app.android_fs().remove_file(&uri);
+        let uri_json = serde_json::to_string(&uri).unwrap_or_default();
+        cfg.standalone_books
+            .retain(|item| serde_json::to_string(&item.uri).unwrap_or_default() != uri_json);
+    }
+
+    if cfg.last_opened_book_sha256.as_deref() == Some(sha256) {
+        cfg.last_opened_book_sha256 = None;
+    }
+    save_android_config(config_dir, &cfg)?;
+
+    let _ = remove_custom_cover(config_dir, sha256);
+    let _ = remove_cached_epub_cover(config_dir, sha256);
+    state.books.remove(sha256);
+    save_library_state(config_dir, &mut state)?;
+
+    scan_library(app, config_dir)
 }
 
 fn collect_epubs_recursive(

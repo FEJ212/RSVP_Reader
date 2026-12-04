@@ -881,11 +881,14 @@ pub fn load_epub_chapter_from_reader<R: Read + Seek>(
     let (entry_map, opf, opf_dir, mut total_bytes_read) = open_and_parse_opf(&mut archive)?;
 
     let mut spine_paths: Vec<String> = Vec::new();
+    let mut path_to_spine: HashMap<String, usize> = HashMap::new();
     for idref in &opf.spine_idrefs {
         let Some(item) = opf.manifest.get(idref) else {
             continue;
         };
         if let Ok(resolved) = resolve_epub_relative_path(&opf_dir, &item.href) {
+            let idx = spine_paths.len();
+            path_to_spine.entry(resolved.clone()).or_insert(idx);
             spine_paths.push(resolved);
         }
     }
@@ -925,10 +928,17 @@ pub fn load_epub_chapter_from_reader<R: Read + Seek>(
         &mut total_bytes_read,
     );
 
+    let html_with_links = annotate_internal_epub_links(
+        &html_with_images,
+        spine_index,
+        &chapter_dir,
+        &path_to_spine,
+    );
+
     Ok(LoadedChapter {
         spine_index,
         title,
-        sanitized_html: html_with_images,
+        sanitized_html: html_with_links,
         word_count,
     })
 }
@@ -1312,6 +1322,81 @@ fn rewrite_img_tag_src<R: Read + Seek>(
     }
 }
 
+/// Annotates internal EPUB `<a href="...">` tags with `data-epub-spine` and optional
+/// `data-epub-hash` attributes so the frontend reader can navigate cleanly without triggering
+/// a WebView page reload.
+fn annotate_internal_epub_links(
+    sanitized_html: &str,
+    current_spine: usize,
+    chapter_dir: &str,
+    path_to_spine: &HashMap<String, usize>,
+) -> String {
+    let mut output = String::with_capacity(sanitized_html.len());
+    let mut rest = sanitized_html;
+
+    while let Some(a_pos) = rest.find("<a ") {
+        output.push_str(&rest[..a_pos]);
+        let after_a = &rest[a_pos..];
+        let Some(tag_end) = after_a.find('>') else {
+            output.push_str(after_a);
+            return output;
+        };
+
+        let a_tag = &after_a[..=tag_end];
+        let rewritten = rewrite_anchor_tag(a_tag, current_spine, chapter_dir, path_to_spine);
+        output.push_str(&rewritten);
+        rest = &after_a[tag_end + 1..];
+    }
+
+    output.push_str(rest);
+    output
+}
+
+fn rewrite_anchor_tag(
+    a_tag: &str,
+    current_spine: usize,
+    chapter_dir: &str,
+    path_to_spine: &HashMap<String, usize>,
+) -> String {
+    let Some(href_pos) = a_tag.find("href=\"") else {
+        return a_tag.to_string();
+    };
+    let val_start = href_pos + 6;
+    let Some(val_end_rel) = a_tag[val_start..].find('"') else {
+        return a_tag.to_string();
+    };
+    let href = &a_tag[val_start..val_start + val_end_rel];
+
+    let (target_spine, fragment) = if let Some(frag) = href.strip_prefix('#') {
+        (Some(current_spine), if frag.is_empty() { None } else { Some(frag) })
+    } else {
+        let mut parts = href.splitn(2, '#');
+        let path_part = parts.next().unwrap_or("");
+        let frag_part = parts.next().filter(|f| !f.is_empty());
+        let resolved = resolve_epub_relative_path(chapter_dir, path_part)
+            .ok()
+            .and_then(|p| path_to_spine.get(&p).copied());
+        (resolved, frag_part)
+    };
+
+    let Some(spine) = target_spine else {
+        return a_tag.to_string();
+    };
+
+    let mut extra = format!(" data-epub-spine=\"{spine}\"");
+    if let Some(frag) = fragment {
+        let safe_frag: String = frag
+            .chars()
+            .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.' | ':'))
+            .collect();
+        if !safe_frag.is_empty() {
+            extra.push_str(&format!(" data-epub-hash=\"{safe_frag}\""));
+        }
+    }
+
+    format!("{}{extra}>", &a_tag[..a_tag.len() - 1])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1489,5 +1574,45 @@ mod tests {
         assert!(chapter.sanitized_html.contains("data:image/webp;base64,"));
         assert!(!chapter.sanitized_html.contains("<script"));
         assert!(!chapter.sanitized_html.contains("Hidden Head Title"));
+    }
+
+    #[test]
+    fn annotates_internal_epub_hyperlinks_with_target_spine_and_hash() {
+        let container = br#"<?xml version="1.0"?>
+            <container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">
+                <rootfiles>
+                    <rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/>
+                </rootfiles>
+            </container>"#;
+
+        let opf = br#"<?xml version="1.0" encoding="utf-8"?>
+            <package xmlns="http://www.idpf.org/2007/opf" version="3.0">
+                <metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+                    <dc:title>Linked Book</dc:title>
+                    <dc:creator>Author</dc:creator>
+                </metadata>
+                <manifest>
+                    <item id="toc" href="text/toc.xhtml" media-type="application/xhtml+xml"/>
+                    <item id="ch1" href="text/ch1.xhtml" media-type="application/xhtml+xml"/>
+                </manifest>
+                <spine>
+                    <itemref idref="toc"/>
+                    <itemref idref="ch1"/>
+                </spine>
+            </package>"#;
+
+        let toc_page = br#"<html><body><p><a href="ch1.xhtml#start">Go to Chapter 1</a></p></body></html>"#;
+        let ch1 = br#"<html><body><h1 id="start">Chapter 1</h1><p>Body text.</p></body></html>"#;
+
+        let entries: Vec<(&str, &[u8])> = vec![
+            ("META-INF/container.xml", container),
+            ("OEBPS/content.opf", opf),
+            ("OEBPS/text/toc.xhtml", toc_page),
+            ("OEBPS/text/ch1.xhtml", ch1),
+        ];
+
+        let loaded = load_epub_chapter_from_reader(build_test_epub(&entries), 0).unwrap();
+        assert!(loaded.sanitized_html.contains("data-epub-spine=\"1\""));
+        assert!(loaded.sanitized_html.contains("data-epub-hash=\"start\""));
     }
 }

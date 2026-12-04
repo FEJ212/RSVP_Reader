@@ -80,6 +80,8 @@ export function RsvpView({
   const [finishedBook, setFinishedBook] = useState<boolean>(false);
   const [activeImageToken, setActiveImageToken] =
     useState<ChapterWordToken | null>(null);
+  const activeImageTokenRef = useRef<ChapterWordToken | null>(null);
+  activeImageTokenRef.current = activeImageToken;
 
   const pendingWordIndexRef = useRef<number | null>(
     initialAnchor?.wordIndex ?? book?.progress?.anchor.wordIndex ?? 0
@@ -322,19 +324,35 @@ export function RsvpView({
   }, [rsvpSettings.autoPauseOnBlur, isPlaying, persistProgress]);
 
   const dismissImageOverlay = useCallback(() => {
+    // Guard against double-invocation (e.g. rapid click or bubbling)
+    if (!activeImageTokenRef.current) return;
+    activeImageTokenRef.current = null;
     setActiveImageToken(null);
+
     const curIdx = wordIndexRef.current;
     const curTokens = tokensRef.current;
-    // Advance onto the first word after the image and wait paused for user to start
+
+    // Advance cleanly onto the very next token (1st word after the image) and wait paused
     if (curIdx + 1 < curTokens.length) {
       const nextIdx = curIdx + 1;
       wordIndexRef.current = nextIdx;
       setWordIndex(nextIdx);
+      wordsSinceResumeRef.current = 0;
+      setIsPlaying(false);
+      persistProgress(false);
+    } else if (structure && spineIndexRef.current < structure.chapters.length - 1) {
+      // Image was at the very end of the chapter -> load next chapter word 0 and wait paused
+      persistProgress(false);
+      setIsPlaying(false);
+      pendingWordIndexRef.current = 0;
+      resumePlayingAfterLoadRef.current = false;
+      setSpineIndex((s) => s + 1);
+    } else {
+      wordsSinceResumeRef.current = 0;
+      setIsPlaying(false);
+      persistProgress(false);
     }
-    wordsSinceResumeRef.current = 0;
-    setIsPlaying(false);
-    persistProgress(false);
-  }, [persistProgress]);
+  }, [persistProgress, structure]);
 
   const togglePlay = useCallback(() => {
     if (activeImageToken) {
@@ -755,7 +773,13 @@ export function RsvpView({
           aria-label={t.rsvp.imageModalTitle}
           onClick={dismissImageOverlay}
         >
-          <div className="rsvp-image-modal">
+          <div
+            className="rsvp-image-modal"
+            onClick={(e) => {
+              e.stopPropagation();
+              dismissImageOverlay();
+            }}
+          >
             <div className="rsvp-image-modal-header">
               <strong>{t.rsvp.imageModalTitle}</strong>
               <span className="muted tiny">{t.rsvp.imageModalHint}</span>
@@ -774,7 +798,10 @@ export function RsvpView({
             <button
               type="button"
               className="btn btn-primary"
-              onClick={dismissImageOverlay}
+              onClick={(e) => {
+                e.stopPropagation();
+                dismissImageOverlay();
+              }}
             >
               {t.rsvp.imageModalClose}
             </button>

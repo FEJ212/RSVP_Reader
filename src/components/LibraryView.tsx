@@ -38,6 +38,7 @@ interface LibraryViewProps {
   onUploadCoverFile: (sha256: string, file: File) => Promise<void>;
   onClearCover: (sha256: string) => Promise<void>;
   onChangeStatus: (sha256: string, status: BookStatus) => Promise<void>;
+  onDeleteBook: (sha256: string) => Promise<void>;
 }
 
 export function LibraryView({
@@ -55,6 +56,7 @@ export function LibraryView({
   onUploadCoverFile,
   onClearCover,
   onChangeStatus,
+  onDeleteBook,
 }: LibraryViewProps) {
   const { t } = useI18n();
   const [filter, setFilter] = useState<BookFilter>("all");
@@ -328,6 +330,7 @@ export function LibraryView({
           onUploadCoverFile={onUploadCoverFile}
           onClearCover={onClearCover}
           onChangeStatus={onChangeStatus}
+          onDeleteBook={onDeleteBook}
         />
       )}
     </div>

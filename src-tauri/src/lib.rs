@@ -311,6 +311,19 @@ pub mod commands {
                 .map_err(Into::into)
         }
     }
+
+    #[tauri::command]
+    pub fn delete_book(app: tauri::AppHandle, sha256: String) -> Result<LibraryOverview, String> {
+        let cfg_dir = resolve_config_dir(&app)?;
+        #[cfg(target_os = "android")]
+        {
+            android_library::delete_book(&app, &cfg_dir, &sha256).map_err(Into::into)
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            library::delete_book(&cfg_dir, &sha256).map_err(Into::into)
+        }
+    }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -338,6 +351,7 @@ pub fn run() {
             commands::get_book_structure,
             commands::get_book_chapter,
             commands::update_reading_progress,
+            commands::delete_book,
         ])
         .run(tauri::generate_context!())
         .expect("error while running RSVPreader");

@@ -24,6 +24,7 @@ import {
   addBrowserPreviewEpubFile,
   checkBackendHealth,
   clearBookCover,
+  deleteBook,
   getLibraryOverview,
   isTauriRuntime,
   pickAndAddEpubFile,
@@ -75,6 +76,7 @@ function AppContent({
   onUploadCoverFile,
   onClearCover,
   onChangeStatus,
+  onDeleteBook,
   onSaveProgress,
   onFinishBook,
   onSelectWordForRsvp,
@@ -112,6 +114,7 @@ function AppContent({
   onUploadCoverFile: (sha256: string, file: File) => Promise<void>;
   onClearCover: (sha256: string) => Promise<void>;
   onChangeStatus: (sha256: string, status: BookStatus) => Promise<void>;
+  onDeleteBook: (sha256: string) => Promise<void>;
   onSaveProgress: (
     sha256: string,
     anchor: WordAnchor,
@@ -198,6 +201,7 @@ function AppContent({
             onUploadCoverFile={onUploadCoverFile}
             onClearCover={onClearCover}
             onChangeStatus={onChangeStatus}
+            onDeleteBook={onDeleteBook}
           />
         )}
 
@@ -918,6 +922,16 @@ export function App() {
         onClearCover={(sha) => runAction(() => clearBookCover(sha))}
         onChangeStatus={(sha, status) =>
           runAction(() => setBookStatus(sha, status))
+        }
+        onDeleteBook={(sha) =>
+          runAction(async () => {
+            const updated = await deleteBook(sha);
+            if (activeBookSha === sha) {
+              setActiveBookSha(null);
+              setHighlightedAnchor(null);
+            }
+            return updated;
+          })
         }
         onSaveProgress={handleSaveProgress}
         onFinishBook={handleFinishBook}

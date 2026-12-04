@@ -270,6 +270,15 @@ pub fn read_cached_epub_cover(library_dir: &Path, sha256: &str) -> AppResult<Opt
     Ok(Some(fs::read(path)?))
 }
 
+pub fn remove_cached_epub_cover(library_dir: &Path, sha256: &str) -> AppResult<()> {
+    validate_sha256_key(sha256)?;
+    let path = covers_dir_for_library(library_dir).join(format!("{sha256}.epub.webp"));
+    if path.exists() {
+        fs::remove_file(path)?;
+    }
+    Ok(())
+}
+
 pub fn validate_sha256_key(sha256: &str) -> AppResult<()> {
     if sha256.len() != 64 || !sha256.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(AppError::SecurityViolation(format!(

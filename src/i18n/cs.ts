@@ -61,6 +61,10 @@ export const cs: TranslationDictionary = {
     markCompleted: "Označit jako dokončenou",
     resetProgress: "Resetovat na Nový",
     resetMetadata: "Obnovit název a autora",
+    deleteBook: "Smazat knihu",
+    deleteConfirmPrompt:
+      "Opravdu trvale smazat tento .epub soubor i jeho uložený postup čtení?",
+    deleteConfirmButton: "Ano, smazat",
     cancel: "Zrušit",
     save: "Uložit změny",
   },

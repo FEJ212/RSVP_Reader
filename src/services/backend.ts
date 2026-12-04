@@ -644,6 +644,21 @@ export async function saveAppSettings(
   return invoke<AppSettings>("save_app_settings", { settings });
 }
 
+export async function deleteBook(sha256: string): Promise<LibraryOverview> {
+  if (!isTauriRuntime()) {
+    const current = readBrowserState();
+    return writeBrowserState({
+      ...current,
+      lastOpenedBookSha256:
+        current.lastOpenedBookSha256 === sha256
+          ? null
+          : current.lastOpenedBookSha256,
+      books: current.books.filter((b) => b.sha256 !== sha256),
+    });
+  }
+  return invoke<LibraryOverview>("delete_book", { sha256 });
+}
+
 export async function getBookStructure(
   sha256: string
 ): Promise<BookStructureView> {

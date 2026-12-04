@@ -97,9 +97,11 @@ export function ReaderView({
   const [totalPages, setTotalPages] = useState(1);
 
   const pendingScrollTargetRef = useRef<WordAnchor | null>(null);
+  const pendingHashTargetRef = useRef<string | null>(null);
   const lastAppliedExternalAnchorRef = useRef<WordAnchor | null>(null);
   const progressTimerRef = useRef<number | null>(null);
   const touchStartRef = useRef<{ x: number; y: number } | null>(null);
+  const scrollTouchStartRef = useRef<{ x: number; y: number } | null>(null);
 
   const tokenized = useMemo(() => {
     if (!chapter) return null;
@@ -298,6 +300,30 @@ export function ReaderView({
       }
     }
 
+    const pendingHash = pendingHashTargetRef.current;
+    if (pendingHash) {
+      pendingHashTargetRef.current = null;
+      const hashEl = host.querySelector<HTMLElement>(
+        `[id="${CSS.escape(pendingHash)}"]`
+      );
+      if (hashEl) {
+        if (readerSettings.viewMode === "scroll") {
+          hashEl.scrollIntoView({ behavior: "smooth", block: "start" });
+        } else if (paginatedContentRef.current) {
+          requestAnimationFrame(() => {
+            const contentRect =
+              paginatedContentRef.current?.getBoundingClientRect();
+            const hashRect = hashEl.getBoundingClientRect();
+            if (contentRect) {
+              const stride = viewportWidth + PAGINATED_GAP_PX;
+              const relX = hashRect.left - contentRect.left;
+              setCurrentPage(Math.max(0, Math.floor(relX / stride)));
+            }
+          });
+        }
+      }
+    }
+
     const pending = pendingScrollTargetRef.current;
     if (pending && pending.spineIndex === spineIndex) {
       pendingScrollTargetRef.current = null;
@@ -489,10 +515,55 @@ export function ReaderView({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [readerSettings.viewMode, tocOpen, handleNextPage, handlePrevPage]);
 
-  // Word click handler:
-  // - Desktop (non-touch > 640px): clicking any word directly starts RSVP immediately (unless user dragged a text selection).
-  // - Mobile / touch (or explicit pickWordMode): requires RSVP button first, then highlights word for confirmation.
+  // Content click handler:
+  // 1. Intercept internal EPUB hyperlinks (<a href="...">) so WebView NEVER reloads the app.
+  // 2. Desktop: clicking a word launches RSVP immediately; Mobile/touch: requires RSVP pick mode + confirm.
   const handleContentClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    const linkEl = (e.target as HTMLElement | null)?.closest<HTMLAnchorElement>(
+      "a"
+    );
+    if (linkEl) {
+      e.preventDefault();
+      e.stopPropagation();
+
+      const targetSpineAttr = linkEl.getAttribute("data-epub-spine");
+      const targetHash = linkEl.getAttribute("data-epub-hash");
+
+      if (targetSpineAttr !== null) {
+        const targetSpine = Number(targetSpineAttr);
+        if (Number.isFinite(targetSpine)) {
+          if (targetHash) {
+            pendingHashTargetRef.current = targetHash;
+          }
+          if (targetSpine === spineIndex && targetHash) {
+            const host =
+              readerSettings.viewMode === "paginated"
+                ? paginatedContentRef.current
+                : scrollContainerRef.current;
+            const hashEl = host?.querySelector<HTMLElement>(
+              `[id="${CSS.escape(targetHash)}"]`
+            );
+            if (hashEl) {
+              pendingHashTargetRef.current = null;
+              if (readerSettings.viewMode === "scroll") {
+                hashEl.scrollIntoView({ behavior: "smooth", block: "start" });
+              } else if (paginatedContentRef.current) {
+                const contentRect =
+                  paginatedContentRef.current.getBoundingClientRect();
+                const hashRect = hashEl.getBoundingClientRect();
+                const stride = viewportWidth + PAGINATED_GAP_PX;
+                const relX = hashRect.left - contentRect.left;
+                setCurrentPage(Math.max(0, Math.floor(relX / stride)));
+              }
+            }
+          } else {
+            goToChapter(targetSpine);
+          }
+        }
+      }
+      return;
+    }
+
     if (!tokenized) return;
     if (isMobileOrTouch && !pickWordMode) return;
 
@@ -583,6 +654,32 @@ export function ReaderView({
         handleNextPage();
       } else {
         handlePrevPage();
+      }
+    }
+  };
+
+  // Horizontal touch swipe in Scroll mode to jump between chapters (great for short chapters on mobile)
+  const handleScrollTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (pickWordMode || e.touches.length !== 1) return;
+    const touch = e.touches[0];
+    if (!touch) return;
+    scrollTouchStartRef.current = { x: touch.clientX, y: touch.clientY };
+  };
+
+  const handleScrollTouchEnd = (e: React.TouchEvent<HTMLDivElement>) => {
+    if (pickWordMode || !scrollTouchStartRef.current) return;
+    const touch = e.changedTouches[0];
+    const start = scrollTouchStartRef.current;
+    scrollTouchStartRef.current = null;
+    if (!touch || !structure) return;
+
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+    if (Math.abs(dx) >= 56 && Math.abs(dx) > Math.abs(dy) * 1.6) {
+      if (dx < 0 && spineIndex < structure.chapters.length - 1) {
+        goToChapter(spineIndex + 1);
+      } else if (dx > 0 && spineIndex > 0) {
+        goToChapter(spineIndex - 1);
       }
     }
   };
@@ -830,6 +927,8 @@ export function ReaderView({
               className="reader-scroll-pane"
               onScroll={handleScrollProgress}
               onClick={handleContentClick}
+              onTouchStart={handleScrollTouchStart}
+              onTouchEnd={handleScrollTouchEnd}
               style={{
                 fontSize: `${readerSettings.fontSizePx}px`,
                 lineHeight: readerSettings.lineHeight,
@@ -910,7 +1009,9 @@ export function ReaderView({
                   <ChevronLeft size={15} />
                   {t.reader.prevChapter}
                 </button>
-                <span className="muted tiny">{t.reader.selectWordHint}</span>
+                <span className="muted tiny reader-desktop-hint">
+                  {t.reader.selectWordHint}
+                </span>
                 {isLastChapter ? (
                   <button
                     type="button"

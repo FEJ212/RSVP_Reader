@@ -13,9 +13,9 @@ use crate::epub::{
 use crate::error::{AppError, AppResult};
 use crate::state::{
     load_library_state, load_local_config, read_cached_epub_cover, read_custom_cover,
-    remove_custom_cover, save_cached_epub_cover, save_custom_cover, save_library_state,
-    save_local_config, validate_sha256_key, AppSettings, BookMetadataOverride, BookStateEntry,
-    BookStatus, LibraryStateFile, ReadingProgress, WordAnchor, STATE_DIR_NAME,
+    remove_cached_epub_cover, remove_custom_cover, save_cached_epub_cover, save_custom_cover,
+    save_library_state, save_local_config, validate_sha256_key, AppSettings, BookMetadataOverride,
+    BookStateEntry, BookStatus, LibraryStateFile, ReadingProgress, WordAnchor, STATE_DIR_NAME,
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -427,6 +427,37 @@ pub fn save_app_settings(config_dir: &Path, settings: AppSettings) -> AppResult<
     Ok(settings)
 }
 
+pub fn delete_book(config_dir: &Path, sha256: &str) -> AppResult<LibraryOverview> {
+    validate_sha256_key(sha256)?;
+    let mut cfg = load_local_config(config_dir)?;
+    let (state_root, mut state) = load_active_state(config_dir)?;
+
+    if let Ok(book_path) = resolve_book_path(config_dir, sha256) {
+        let canon_book = fs::canonicalize(&book_path).unwrap_or_else(|_| book_path.clone());
+        let book_str = canon_book.to_string_lossy().into_owned();
+
+        // Remove from standalone list if registered there
+        cfg.standalone_books.retain(|p| p != &book_str);
+
+        // Delete the .epub file on disk if it still exists
+        if canon_book.exists() && canon_book.is_file() {
+            fs::remove_file(&canon_book)?;
+        }
+    }
+
+    if cfg.last_opened_book_sha256.as_deref() == Some(sha256) {
+        cfg.last_opened_book_sha256 = None;
+    }
+    save_local_config(config_dir, &cfg)?;
+
+    let _ = remove_custom_cover(&state_root, sha256);
+    let _ = remove_cached_epub_cover(&state_root, sha256);
+    state.books.remove(sha256);
+    save_library_state(&state_root, &mut state)?;
+
+    scan_library(config_dir)
+}
+
 pub fn get_book_structure(config_dir: &Path, sha256: &str) -> AppResult<BookStructureView> {
     validate_sha256_key(sha256)?;
     let epub_path = resolve_book_path(config_dir, sha256)?;
@@ -819,5 +850,27 @@ mod tests {
         .unwrap();
         assert_eq!(done.books[0].status, BookStatus::Completed);
         assert_eq!(done.books[0].percentage, 100.0);
+    }
+
+    #[test]
+    fn deletes_book_file_state_and_custom_cover() {
+        let config_dir = tempdir().unwrap();
+        let lib_dir = tempdir().unwrap();
+
+        let epub_path = lib_dir.path().join("to_delete.epub");
+        write_sample_epub(&epub_path, "Temp Book", "Author", "Hello world.");
+
+        let initial = set_library_directory(config_dir.path(), lib_dir.path()).unwrap();
+        assert_eq!(initial.books.len(), 1);
+        let sha = initial.books[0].sha256.clone();
+
+        let img = image::RgbaImage::from_pixel(8, 8, image::Rgba([200, 62, 43, 255]));
+        let mut png_bytes = Cursor::new(Vec::new());
+        img.write_to(&mut png_bytes, ImageFormat::Png).unwrap();
+        let _ = set_book_cover_from_bytes(config_dir.path(), &sha, png_bytes.get_ref()).unwrap();
+
+        let after = delete_book(config_dir.path(), &sha).unwrap();
+        assert!(after.books.is_empty());
+        assert!(!epub_path.exists());
     }
 }

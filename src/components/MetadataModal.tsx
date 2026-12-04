@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ImagePlus, RotateCcw, Trash2, X } from "lucide-react";
 import type { BookStatus, LibraryBookView } from "../domain/types";
 import { useI18n } from "../i18n";
@@ -18,6 +18,7 @@ interface MetadataModalProps {
   onUploadCoverFile: (sha256: string, file: File) => Promise<void>;
   onClearCover: (sha256: string) => Promise<void>;
   onChangeStatus: (sha256: string, status: BookStatus) => Promise<void>;
+  onDeleteBook: (sha256: string) => Promise<void>;
 }
 
 export function MetadataModal({
@@ -29,11 +30,21 @@ export function MetadataModal({
   onUploadCoverFile,
   onClearCover,
   onChangeStatus,
+  onDeleteBook,
 }: MetadataModalProps) {
   const { t } = useI18n();
   const [title, setTitle] = useState(book.title);
   const [author, setAuthor] = useState(book.author);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Clear focus from underlying Library edit button so Android WebView does not
+  // paint a stray blue focus rectangle on top of the modal.
+  useEffect(() => {
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+  }, []);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -61,6 +72,11 @@ export function MetadataModal({
     if (file) {
       await onUploadCoverFile(book.sha256, file);
     }
+  };
+
+  const handleConfirmDelete = async () => {
+    await onDeleteBook(book.sha256);
+    onClose();
   };
 
   return (
@@ -183,6 +199,45 @@ export function MetadataModal({
                 {t.metadataModal.resetProgress}
               </button>
             </div>
+          </div>
+
+          <div className="danger-zone">
+            {confirmingDelete ? (
+              <div className="danger-confirm">
+                <p className="small danger-text">
+                  {t.metadataModal.deleteConfirmPrompt}
+                </p>
+                <div className="button-row">
+                  <button
+                    type="button"
+                    className="btn btn-danger btn-sm"
+                    disabled={busy}
+                    onClick={() => void handleConfirmDelete()}
+                  >
+                    <Trash2 size={14} />
+                    {t.metadataModal.deleteConfirmButton}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-ghost btn-sm"
+                    disabled={busy}
+                    onClick={() => setConfirmingDelete(false)}
+                  >
+                    {t.metadataModal.cancel}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button
+                type="button"
+                className="btn btn-danger-outline btn-sm"
+                disabled={busy}
+                onClick={() => setConfirmingDelete(true)}
+              >
+                <Trash2 size={14} />
+                {t.metadataModal.deleteBook}
+              </button>
+            )}
           </div>
 
           <div className="modal-footer">
