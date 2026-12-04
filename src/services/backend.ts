@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { open } from "@tauri-apps/plugin-dialog";
+import orpDiagramUrl from "../assets/orp-diagram.png";
 import {
   DEFAULT_SETTINGS,
   type AppSettings,
@@ -26,7 +27,80 @@ interface BrowserDemoChapter {
   wordCount: number;
 }
 
+function buildLongFormTestChapters(): BrowserDemoChapter[] {
+  const ch1Paragraphs = [
+    "Modern digital readers spend most of their time fighting two opposite goals: offering a calm, paper-like reading surface while also giving people fast ways to move through dense technical manuals, essays, and long books. This extended test chapter contains over twelve hundred words specifically designed so you can flip across multiple pages in Paginated mode, test smooth scrolling, pick any word midway through the chapter, run RSVP across paragraphs, and verify that returning from RSVP lands back on the exact highlighted word.",
+    "Consider what happens when your eyes move across a printed page. Even skilled readers do not glide smoothly across a sentence; instead, their gaze hops in discrete bursts called saccades, pausing briefly at fixation points lasting roughly two hundred to two hundred fifty milliseconds. During each fixation, the retina captures sharp detail only inside a tiny central region called the fovea, spanning roughly six to eight characters around the focal letter.",
+    "Because horizontal eye movements take measurable time and occasionally overshoot their target, readers unconsciously backtrack several times per paragraph. Those micro-regressions are helpful when a sentence turns unexpectedly, yet on straightforward prose they silently cut reading speed in half without improving understanding.",
+    "Rapid Serial Visual Presentation approaches the problem from a different angle. By holding every word steady at a single focal anchor aligned on the Optimal Recognition Point, the visual system no longer spends effort planning horizontal jumps or hunting for the start of the next line after a carriage return.",
+    "Getting the Optimal Recognition Point right makes an immediate perceptual difference. If words are simply center-aligned, the brain has to shift its landing spot slightly left on long words and slightly right on short ones, creating subtle visual jitter that causes fatigue after just a few minutes.",
+    "When the pivot character sits slightly left of center—usually the second letter of short words, the third letter of medium words, and the fourth or fifth letter of long compound words—the eye recognizes the whole shape in a single glance. Highlighting that anchor character with a crisp accent color gives your gaze an effortless landmark.",
+    "Equal timing for every word is another classic mistake in naive speed-reading prototypes. Human comprehension fluctuates constantly with linguistic load. Common function words such as articles and prepositions register almost automatically, whereas rare vocabulary, proper nouns, numerical figures, and hyphenated terms demand extra milliseconds.",
+    "Punctuation acts as the musical rhythm of written prose. A comma signals a minor clause boundary where working memory groups a phrase together. A period, exclamation mark, or question mark signals that a complete proposition has ended and needs a brief beat to consolidate before the next sentence begins.",
+    "Paragraph breaks carry an even stronger structural cue. They tell the reader that an argument is shifting perspective, introducing evidence, or transitioning to a new scene. Adding a slightly longer breath at the end of each paragraph prevents rapid playback from feeling like an unbroken wall of noise.",
+    "Just as valuable is a gentle speed ramp-up whenever playback starts or resumes after a pause. Jumping straight from stillness into four hundred or five hundred words per minute often causes the reader to miss the first two words while their eyes lock onto the reticle. Starting the first four words progressively faster eliminates that jarring entry.",
+    "Yet pure RSVP is rarely ideal for every single page of a book. Diagrams, tables, footnotes, poetry, and complex technical proofs benefit tremendously from spatial layout where you can glance back and forth across a page at your own pace.",
+    "That is why combining a full-featured EPUB reader with word-accurate bidirectional RSVP synchronization is so effective. You can browse a table of contents, inspect an illustration or read an introductory section comfortably in traditional scroll or paginated view, tap any exact word to launch RSVP through long narrative stretches, and exit right back into the formatted page with the final word clearly highlighted.",
+    "Building that bridge reliably requires a shared coordinate system between the document layout and the playback engine. Relying on raw scroll percentages breaks immediately whenever the user resizes a window, rotates a phone screen, or changes the font size by two pixels.",
+    "Instead, deterministic tokenization assigns every visible word inside each sanitized chapter an immutable sequential index alongside its character offset. Both the normal reader and the RSVP player speak the same WordAnchor language, so jumping from page four into RSVP and stopping eighty words later reliably flips the paginated layout to the exact column containing that word.",
+    "Pagination itself poses interesting engineering constraints on top of arbitrary EPUB HTML. Multi-column CSS layout lets the browser engine handle line wrapping, hyphenation, blockquotes, and embedded figures natively while cleanly slicing the chapter into fixed-width viewport pages.",
+    "To keep page turns exact across ten or twenty pages, the column stride must equal the measured viewport width plus the column gap down to the pixel. Whenever the window resizes or the user increases the font size, recalculating the total column count and re-centering on the current word anchor preserves continuity.",
+    "Security matters just as much in an offline reader as in a networked web browser. An EPUB archive is fundamentally a compressed ZIP container holding untrusted XHTML markup, stylesheets, and media assets gathered from anywhere on the internet.",
+    "A defensive parser validates every archive entry path against directory traversal before extracting a single byte, enforces strict limits on entry counts, uncompressed byte totals, and suspicious compression ratios to neutralize zip bombs, and strips every script tag, inline event handler, iframe, and external URL scheme.",
+    "Even images deserve careful handling. By decoding embedded illustrations and user-uploaded book covers through a strict raster decoder, rejecting active formats such as raw scripted SVG, and normalizing them into clean WebP assets, the reader stays fast, lightweight, and completely immune to remote tracking pixels.",
+    "Finally, storing reading progress, book states, and non-invasive metadata overrides inside a compact hidden folder right beside your EPUB files respects ownership of your library. Because every book is keyed by its SHA-256 content hash, renaming files or sorting them into new genre folders never erases your reading history.",
+    "If you have flipped all the way to the end of this first long chapter in Paginated mode, try clicking one of the final words to start RSVP, watch it seamlessly transition into Chapter 2, and notice how your library progress bar updates continuously along the way.",
+  ];
+
+  const ch2Paragraphs = [
+    "Welcome to Chapter 2 of the Long-Form Reading Lab. If you arrived here automatically from RSVP mode, cross-chapter playback transition worked smoothly without losing rhythm or requiring manual intervention.",
+    "This shorter concluding chapter gives you a quick way to verify end-of-book behavior. Whether you scroll to the bottom, flip past the final page in Paginated mode, or let RSVP read through the closing sentence, the application saves your final word anchor at one hundred percent and automatically marks this book as Completed in your Library.",
+    "You can also test switching back to the Library while partway through a chapter, opening a second book, and returning later—each book retains its own independent reading position and status badge.",
+    "Feel free to adjust your reading speed, experiment with dark mode, switch the interface between English and Czech, or upload a custom cover image through the metadata editor without ever altering the underlying book file.",
+  ];
+
+  const ch1Html = `<h1>Chapter 1: Deep Dive into Paginated &amp; RSVP Reading</h1>\n${ch1Paragraphs
+    .map((p, idx) => {
+      if (idx === 3) {
+        return `<p>${p}</p>\n<figure><img src="${orpDiagramUrl}" alt="Optimal Recognition Point (ORP) Alignment Diagram" /><figcaption>Figure 1: Fixed focal axis aligned on the Optimal Recognition Point.</figcaption></figure>`;
+      }
+      if (idx === 5) {
+        return `<blockquote><p>${p}</p></blockquote>`;
+      }
+      return `<p>${p}</p>`;
+    })
+    .join("\n")}`;
+
+  const ch2Html = `<h1>Chapter 2: Seamless Transitions &amp; Completion</h1>\n${ch2Paragraphs
+    .map((p) => `<p>${p}</p>`)
+    .join("\n")}`;
+
+  const countWords = (text: string) =>
+    text
+      .replace(/<[^>]+>/g, " ")
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean).length;
+
+  return [
+    {
+      title: "Chapter 1: Deep Dive into Paginated & RSVP Reading",
+      sanitizedHtml: ch1Html,
+      wordCount: countWords(ch1Html),
+    },
+    {
+      title: "Chapter 2: Seamless Transitions & Completion",
+      sanitizedHtml: ch2Html,
+      wordCount: countWords(ch2Html),
+    },
+  ];
+}
+
+const LONG_FORM_BOOK_SHA = "4".repeat(64);
+const LONG_FORM_CHAPTERS = buildLongFormTestChapters();
+
 const DEMO_BOOK_CHAPTERS: Record<string, BrowserDemoChapter[]> = {
+  [LONG_FORM_BOOK_SHA]: LONG_FORM_CHAPTERS,
   ["1".repeat(64)]: [
     {
       title: "Chapter 1: How Rapid Reading Works",
@@ -117,6 +191,26 @@ function createInitialBrowserDemoState(): LibraryOverview {
     skippedFiles: [],
     books: sortBooks([
       {
+        sha256: LONG_FORM_BOOK_SHA,
+        relativePath: "tests/long-form-reading-lab.epub",
+        absolutePath: "/demo-library/tests/long-form-reading-lab.epub",
+        title: "Long-Form Reading Lab (1500+ words)",
+        author: "RSVPreader QA",
+        epubTitle: "Long-Form Reading Lab (1500+ words)",
+        epubAuthor: "RSVPreader QA",
+        hasCustomTitle: false,
+        hasCustomAuthor: false,
+        hasCustomCover: false,
+        coverDataUrl: null,
+        status: "new",
+        percentage: 0,
+        totalWords: LONG_FORM_CHAPTERS.reduce((sum, c) => sum + c.wordCount, 0),
+        chapterWordCounts: LONG_FORM_CHAPTERS.map((c) => c.wordCount),
+        progress: null,
+        lastOpenedAt: null,
+        updatedAt: now,
+      },
+      {
         sha256: "1".repeat(64),
         relativePath: "guides/signal-and-focus.epub",
         absolutePath: "/demo-library/guides/signal-and-focus.epub",
@@ -197,10 +291,16 @@ function readBrowserState(): LibraryOverview {
       return initial;
     }
     const parsed = JSON.parse(raw) as LibraryOverview;
-    return {
+    const defaults = createInitialBrowserDemoState();
+    const existingBooks = parsed.books ?? [];
+    const missingPresetBooks = defaults.books.filter(
+      (preset) => !existingBooks.some((b) => b.sha256 === preset.sha256)
+    );
+    const mergedBooks = sortBooks([...existingBooks, ...missingPresetBooks]);
+    const hydrated: LibraryOverview = {
       ...parsed,
       lastOpenedBookSha256: parsed.lastOpenedBookSha256 ?? null,
-      books: sortBooks(parsed.books ?? []),
+      books: mergedBooks,
       settings: {
         ...DEFAULT_SETTINGS,
         ...parsed.settings,
@@ -208,6 +308,10 @@ function readBrowserState(): LibraryOverview {
         reader: { ...DEFAULT_SETTINGS.reader, ...parsed.settings?.reader },
       },
     };
+    if (missingPresetBooks.length > 0) {
+      writeBrowserState(hydrated);
+    }
+    return hydrated;
   } catch {
     return createInitialBrowserDemoState();
   }
@@ -599,14 +703,15 @@ export async function updateReadingProgress(
         reachedEnd || book.totalWords === 0
           ? 100
           : Math.min(100, Math.max(0, ((wordsBefore + inChapter) / book.totalWords) * 100));
-      const completed = reachedEnd || rawPct >= 99.5;
+      const completed = reachedEnd;
+      const pct = completed ? 100 : Math.min(99, rawPct);
       return {
         ...book,
         status: (completed ? "completed" : "reading") as BookStatus,
-        percentage: completed ? 100 : rawPct,
+        percentage: pct,
         progress: {
           anchor,
-          percentage: completed ? 100 : rawPct,
+          percentage: pct,
           updatedAt: now,
         },
         lastOpenedAt: now,

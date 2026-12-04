@@ -20,6 +20,7 @@ import {
   type ChapterWordToken,
 } from "../domain/chapterTokenizer";
 import {
+  computeAdaptiveFontScale,
   computeWordDelayMs,
   findNextParagraphIndex,
   findNextSentenceIndex,
@@ -77,6 +78,8 @@ export function RsvpView({
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [finishedBook, setFinishedBook] = useState<boolean>(false);
+  const [activeImageToken, setActiveImageToken] =
+    useState<ChapterWordToken | null>(null);
 
   const pendingWordIndexRef = useRef<number | null>(
     initialAnchor?.wordIndex ?? book?.progress?.anchor.wordIndex ?? 0
@@ -93,10 +96,11 @@ export function RsvpView({
   wordIndexRef.current = wordIndex;
   const spineIndexRef = useRef<number>(spineIndex);
   spineIndexRef.current = spineIndex;
+  const bookSha = book?.sha256 ?? null;
 
   // Load book structure when book changes
   useEffect(() => {
-    if (!book) {
+    if (!book || !bookSha) {
       setStructure(null);
       setTokens([]);
       return;
@@ -111,7 +115,7 @@ export function RsvpView({
     pendingWordIndexRef.current = anchor?.wordIndex ?? 0;
     resumePlayingAfterLoadRef.current = autoStart;
 
-    void getBookStructure(book.sha256)
+    void getBookStructure(bookSha)
       .then((struct) => {
         if (!active) return;
         setStructure(struct);
@@ -132,16 +136,16 @@ export function RsvpView({
       active = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [book?.sha256]);
+  }, [bookSha]);
 
-  // Load chapter tokens whenever spineIndex changes
+  // Load chapter tokens whenever bookSha, structure, or spineIndex changes
   useEffect(() => {
-    if (!book || !structure) return;
+    if (!bookSha || !structure) return;
     let active = true;
     setLoading(true);
     setError(null);
 
-    void getBookChapter(book.sha256, spineIndex)
+    void getBookChapter(bookSha, spineIndex)
       .then((loaded) => {
         if (!active) return;
         const tokenized = tokenizeSanitizedChapter(
@@ -160,11 +164,18 @@ export function RsvpView({
           Math.min(targetWord, Math.max(0, tokenized.tokens.length - 1))
         );
         setWordIndex(clampedWord);
+        wordIndexRef.current = clampedWord;
         wordsSinceResumeRef.current = 0;
 
         if (resumePlayingAfterLoadRef.current && tokenized.tokens.length > 0) {
           resumePlayingAfterLoadRef.current = false;
-          setIsPlaying(true);
+          const startTok = tokenized.tokens[clampedWord];
+          if (startTok?.kind === "image" && startTok.imageSrc) {
+            setActiveImageToken(startTok);
+            setIsPlaying(false);
+          } else {
+            setIsPlaying(true);
+          }
         }
       })
       .catch((err: unknown) => {
@@ -180,7 +191,7 @@ export function RsvpView({
     return () => {
       active = false;
     };
-  }, [book, structure, spineIndex]);
+  }, [bookSha, structure, spineIndex]);
 
   const currentAnchor = useCallback((): WordAnchor => {
     const idx = wordIndexRef.current;
@@ -194,11 +205,11 @@ export function RsvpView({
 
   const persistProgress = useCallback(
     (reachedEnd = false) => {
-      if (!book) return;
-      void onSaveProgress(book.sha256, currentAnchor(), reachedEnd);
+      if (!bookSha) return;
+      void onSaveProgress(bookSha, currentAnchor(), reachedEnd);
       wordsSinceSaveRef.current = 0;
     },
-    [book, currentAnchor, onSaveProgress]
+    [bookSha, currentAnchor, onSaveProgress]
   );
 
   // Drift-free requestAnimationFrame RSVP playback loop
@@ -213,6 +224,13 @@ export function RsvpView({
     const currentTok = tokensRef.current[wordIndexRef.current];
     if (!currentTok) {
       setIsPlaying(false);
+      return;
+    }
+
+    if (currentTok.kind === "image" && currentTok.imageSrc) {
+      setIsPlaying(false);
+      setActiveImageToken(currentTok);
+      persistProgress(false);
       return;
     }
 
@@ -237,11 +255,18 @@ export function RsvpView({
           wordsSinceResumeRef.current += 1;
           wordsSinceSaveRef.current += 1;
 
+          const nextTok = curTokens[nextIdx]!;
+          if (nextTok.kind === "image" && nextTok.imageSrc) {
+            setIsPlaying(false);
+            setActiveImageToken(nextTok);
+            persistProgress(false);
+            return;
+          }
+
           if (wordsSinceSaveRef.current >= 15) {
             persistProgress(false);
           }
 
-          const nextTok = curTokens[nextIdx]!;
           const delay = computeWordDelayMs(
             nextTok,
             settingsRef.current,
@@ -296,7 +321,26 @@ export function RsvpView({
     };
   }, [rsvpSettings.autoPauseOnBlur, isPlaying, persistProgress]);
 
+  const dismissImageOverlay = useCallback(() => {
+    setActiveImageToken(null);
+    const curIdx = wordIndexRef.current;
+    const curTokens = tokensRef.current;
+    // Advance onto the first word after the image and wait paused for user to start
+    if (curIdx + 1 < curTokens.length) {
+      const nextIdx = curIdx + 1;
+      wordIndexRef.current = nextIdx;
+      setWordIndex(nextIdx);
+    }
+    wordsSinceResumeRef.current = 0;
+    setIsPlaying(false);
+    persistProgress(false);
+  }, [persistProgress]);
+
   const togglePlay = useCallback(() => {
+    if (activeImageToken) {
+      dismissImageOverlay();
+      return;
+    }
     if (tokens.length === 0) return;
     setFinishedBook(false);
     setIsPlaying((prev) => {
@@ -307,7 +351,7 @@ export function RsvpView({
       wordsSinceResumeRef.current = 0;
       return true;
     });
-  }, [tokens.length, persistProgress]);
+  }, [activeImageToken, dismissImageOverlay, tokens.length, persistProgress]);
 
   const jumpToWord = useCallback(
     (nextIndex: number) => {
@@ -335,16 +379,23 @@ export function RsvpView({
   const handleExitToReader = useCallback(() => {
     setIsPlaying(false);
     const anchor = currentAnchor();
-    if (book) {
-      void onSaveProgress(book.sha256, anchor, finishedBook);
+    if (bookSha) {
+      void onSaveProgress(bookSha, anchor, finishedBook);
     }
     onExitToReader(anchor);
-  }, [book, currentAnchor, finishedBook, onSaveProgress, onExitToReader]);
+  }, [bookSha, currentAnchor, finishedBook, onSaveProgress, onExitToReader]);
 
   // Keyboard shortcuts for ergonomic desktop RSVP control
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement) return;
+      if (activeImageToken) {
+        if (e.code === "Space" || e.key === "Enter" || e.key === "Escape") {
+          e.preventDefault();
+          dismissImageOverlay();
+        }
+        return;
+      }
       if (e.code === "Space") {
         e.preventDefault();
         togglePlay();
@@ -373,7 +424,14 @@ export function RsvpView({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [togglePlay, handleExitToReader, adjustWpm, jumpToWord]);
+  }, [
+    activeImageToken,
+    dismissImageOverlay,
+    togglePlay,
+    handleExitToReader,
+    adjustWpm,
+    jumpToWord,
+  ]);
 
   const currentToken = tokens[wordIndex] ?? null;
   const orpParts = useMemo(
@@ -476,7 +534,10 @@ export function RsvpView({
             <div
               className="rsvp-word-grid"
               style={{
-                fontSize: `${rsvpSettings.fontSizePx}px`,
+                fontSize: `${Math.round(
+                  rsvpSettings.fontSizePx *
+                    computeAdaptiveFontScale(currentToken?.text ?? "")
+                )}px`,
               }}
             >
               <span className="rsvp-before">{orpParts.before}</span>
@@ -634,6 +695,41 @@ export function RsvpView({
 
         <div className="rsvp-shortcuts muted tiny">{t.rsvp.shortcutsHint}</div>
       </section>
+
+      {activeImageToken && activeImageToken.imageSrc && (
+        <div
+          className="modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t.rsvp.imageModalTitle}
+          onClick={dismissImageOverlay}
+        >
+          <div className="rsvp-image-modal">
+            <div className="rsvp-image-modal-header">
+              <strong>{t.rsvp.imageModalTitle}</strong>
+              <span className="muted tiny">{t.rsvp.imageModalHint}</span>
+            </div>
+            <div className="rsvp-image-frame">
+              <img
+                src={activeImageToken.imageSrc}
+                alt={activeImageToken.imageAlt ?? ""}
+              />
+            </div>
+            {activeImageToken.imageAlt && (
+              <p className="rsvp-image-caption muted small">
+                {activeImageToken.imageAlt}
+              </p>
+            )}
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={dismissImageOverlay}
+            >
+              {t.rsvp.imageModalClose}
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

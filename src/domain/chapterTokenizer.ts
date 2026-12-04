@@ -1,9 +1,14 @@
+export type ChapterTokenKind = "word" | "image";
+
 export interface ChapterWordToken {
   spineIndex: number;
   wordIndex: number;
+  kind: ChapterTokenKind;
   text: string;
   charOffset: number;
   paragraphBreakAfter: boolean;
+  imageSrc?: string;
+  imageAlt?: string;
 }
 
 export interface TokenizedChapter {
@@ -27,6 +32,7 @@ const BLOCK_BOUNDARY_TAGS = new Set([
   "tr",
   "section",
   "article",
+  "figure",
   "br",
   "hr",
 ]);
@@ -72,10 +78,64 @@ function extractTagName(rawTag: string): { name: string; isClosing: boolean } {
   return { name, isClosing };
 }
 
+function extractAttribute(rawTag: string, attrName: string): string | undefined {
+  const re = new RegExp(
+    `\\b${attrName}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`,
+    "i"
+  );
+  const match = rawTag.match(re);
+  const value = match?.[1] ?? match?.[2];
+  return value !== undefined ? value : undefined;
+}
+
+function annotateImgTag(rawTag: string, wordIndex: number): string {
+  const insert = ` data-w="${wordIndex}"`;
+  if (rawTag.endsWith("/>")) {
+    return `${rawTag.slice(0, -2)}${insert} />`;
+  }
+  return `${rawTag.slice(0, -1)}${insert}>`;
+}
+
+/**
+ * Splits compound words joined by em-dash / en-dash (always) or hyphen (when
+ * both sides have >= 2 word chars and total decoded length >= 8) so RSVP never
+ * flashes two joined words as a single oversized chunk.
+ * Preserves the exact raw HTML fragments so inline rendering remains identical.
+ */
+export function splitCompoundRawPiece(rawPiece: string): string[] {
+  // 1. Always split after em-dash / en-dash (Unicode or HTML entity) when followed by more text
+  const dashSplit = rawPiece
+    .split(/(?<=—|–|&mdash;|&ndash;)(?=\S)/)
+    .filter((s) => s.length > 0);
+
+  const result: string[] = [];
+  for (const part of dashSplit) {
+    const decoded = decodeHtmlEntities(part);
+    // 2. Split hyphenated compounds like "slovo1-slovo2" / "word-accurate" (>= 8 chars)
+    if (decoded.length >= 8 && part.includes("-")) {
+      const hyphenParts = part.split(/(?<=-)(?=\S)/);
+      // Only keep the split if segments look like genuine word halves (>= 2 alnum chars)
+      const looksCompound =
+        hyphenParts.length > 1 &&
+        hyphenParts.every((seg) => {
+          const clean = decodeHtmlEntities(seg).replace(/-/g, "");
+          return /[\p{L}\p{N}]{2,}/u.test(clean);
+        });
+      if (looksCompound) {
+        result.push(...hyphenParts);
+        continue;
+      }
+    }
+    result.push(part);
+  }
+
+  return result;
+}
+
 /**
  * Deterministically wraps every visible word in already-sanitized EPUB HTML with
- * `<span class="rsvp-word" data-w="N">...</span>` and returns the matching
- * ordered token list (`tokens[N]` <-> `[data-w="N"]`).
+ * `<span class="rsvp-word" data-w="N">...</span>`, tags embedded `<img>` elements
+ * as `kind: "image"` tokens, and returns the matching ordered token list.
  */
 export function tokenizeSanitizedChapter(
   spineIndex: number,
@@ -92,12 +152,33 @@ export function tokenizeSanitizedChapter(
     if (sanitizedHtml[cursor] === "<") {
       const closeIdx = sanitizedHtml.indexOf(">", cursor);
       if (closeIdx === -1) {
-        // Malformed trailing '<' — emit escaped
         htmlParts.push(sanitizedHtml.slice(cursor));
         break;
       }
       const rawTag = sanitizedHtml.slice(cursor, closeIdx + 1);
       const { name, isClosing } = extractTagName(rawTag);
+
+      if (!isClosing && name === "img") {
+        const src = extractAttribute(rawTag, "src")?.trim();
+        const altRaw = extractAttribute(rawTag, "alt")?.trim();
+        const alt = altRaw ? decodeHtmlEntities(altRaw) : undefined;
+        if (src) {
+          const wordIndex = tokens.length;
+          tokens.push({
+            spineIndex,
+            wordIndex,
+            kind: "image",
+            text: alt && alt.length > 0 ? alt : "[Image]",
+            charOffset: plainCharOffset,
+            paragraphBreakAfter: true,
+            imageSrc: src,
+            imageAlt: alt,
+          });
+          htmlParts.push(annotateImgTag(rawTag, wordIndex));
+          cursor = closeIdx + 1;
+          continue;
+        }
+      }
 
       if (
         (isClosing || name === "br" || name === "hr") &&
@@ -117,7 +198,6 @@ export function tokenizeSanitizedChapter(
       const textEnd = nextTag === -1 ? len : nextTag;
       const rawText = sanitizedHtml.slice(cursor, textEnd);
 
-      // Split into alternating whitespace and non-whitespace runs while keeping raw HTML entities intact
       const pieces = rawText.split(/(\s+)/);
       for (const piece of pieces) {
         if (!piece) continue;
@@ -125,24 +205,28 @@ export function tokenizeSanitizedChapter(
           htmlParts.push(piece);
           plainCharOffset += piece.length;
         } else {
-          const decoded = decodeHtmlEntities(piece).trim();
-          if (!decoded) {
-            htmlParts.push(piece);
-            plainCharOffset += piece.length;
-            continue;
+          const subPieces = splitCompoundRawPiece(piece);
+          for (const sub of subPieces) {
+            const decoded = decodeHtmlEntities(sub).trim();
+            if (!decoded) {
+              htmlParts.push(sub);
+              plainCharOffset += sub.length;
+              continue;
+            }
+            const wordIndex = tokens.length;
+            tokens.push({
+              spineIndex,
+              wordIndex,
+              kind: "word",
+              text: decoded,
+              charOffset: plainCharOffset,
+              paragraphBreakAfter: false,
+            });
+            htmlParts.push(
+              `<span class="rsvp-word" data-w="${wordIndex}">${sub}</span>`
+            );
+            plainCharOffset += decoded.length;
           }
-          const wordIndex = tokens.length;
-          tokens.push({
-            spineIndex,
-            wordIndex,
-            text: decoded,
-            charOffset: plainCharOffset,
-            paragraphBreakAfter: false,
-          });
-          htmlParts.push(
-            `<span class="rsvp-word" data-w="${wordIndex}">${piece}</span>`
-          );
-          plainCharOffset += decoded.length;
         }
       }
 

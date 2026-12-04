@@ -22,6 +22,7 @@ interface LibraryViewProps {
   overview: LibraryOverview | null;
   busy: boolean;
   error: string | null;
+  rescanNotice: string | null;
   onConnectFolder: () => Promise<void>;
   onRescan: () => Promise<void>;
   onAddEpubTauri: () => Promise<void>;
@@ -43,6 +44,7 @@ export function LibraryView({
   overview,
   busy,
   error,
+  rescanNotice,
   onConnectFolder,
   onRescan,
   onAddEpubTauri,
@@ -206,6 +208,11 @@ export function LibraryView({
           </div>
         </div>
 
+        {rescanNotice && (
+          <div className="alert alert-success" role="status">
+            {rescanNotice}
+          </div>
+        )}
         {error && <div className="alert alert-error">{error}</div>}
         {overview && overview.skippedFiles.length > 0 && (
           <div className="alert alert-warn">

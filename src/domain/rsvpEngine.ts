@@ -89,7 +89,7 @@ export function computeWordDelayMs(
     .replace(TRAILING_PUNCT_RE, "");
   const coreLen = Array.from(stripped).length;
 
-  // 1. Length & numeric complexity factor
+  // 1. Length & numeric complexity factor (with extra proportional time for very long words)
   const longFactor = Math.max(1.0, settings.longWordPauseFactor);
   let lengthMult = 1.0;
   if (coreLen >= 12 || HAS_DIGIT_RE.test(token.text)) {
@@ -97,6 +97,10 @@ export function computeWordDelayMs(
   } else if (coreLen >= 8) {
     lengthMult = 1.0 + (longFactor - 1.0) * 0.5;
   }
+
+  // Extra per-character dwell time for very long words (> 10 chars) so they never flash past
+  const extraLongChars = Math.max(0, coreLen - 10);
+  const extraLongMs = extraLongChars * Math.min(28, baseMs * 0.14);
 
   // 2. Punctuation & paragraph boundary factor
   const punctFactor = Math.max(1.0, settings.punctuationPauseFactor);
@@ -117,7 +121,23 @@ export function computeWordDelayMs(
     rampMult = RAMP_UP_FACTORS[wordsShownSinceResume] ?? 1.0;
   }
 
-  return Math.round(baseMs * lengthMult * pauseMult * rampMult);
+  const computed = Math.round((baseMs * lengthMult + extraLongMs) * pauseMult * rampMult);
+  if (coreLen >= 12) {
+    return Math.max(computed, Math.round(Math.max(240, baseMs * longFactor)));
+  }
+  return computed;
+}
+
+/**
+ * Gently scales down RSVP font size for unusually long single words so they
+ * remain completely visible without clipping on narrow screens.
+ */
+export function computeAdaptiveFontScale(word: string): number {
+  const len = Array.from(word).length;
+  if (len <= 11) return 1.0;
+  if (len <= 15) return 0.86;
+  if (len <= 20) return 0.72;
+  return 0.6;
 }
 
 export function isSentenceEndToken(

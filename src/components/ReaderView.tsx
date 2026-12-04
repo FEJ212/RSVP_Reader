@@ -10,6 +10,7 @@ import {
   Minus,
   Plus,
   ScrollText,
+  X,
   Zap,
 } from "lucide-react";
 import {
@@ -40,6 +41,7 @@ interface ReaderViewProps {
     anchor: WordAnchor,
     reachedEnd: boolean
   ) => Promise<void>;
+  onFinishBook: (sha256: string, anchor: WordAnchor) => Promise<void>;
   onSelectWordForRsvp: (
     anchor: WordAnchor,
     tokens: ChapterWordToken[],
@@ -58,6 +60,7 @@ export function ReaderView({
   onBackToLibrary,
   onUpdateReaderSettings,
   onSaveProgress,
+  onFinishBook,
   onSelectWordForRsvp,
 }: ReaderViewProps) {
   const { t } = useI18n();
@@ -70,7 +73,6 @@ export function ReaderView({
   const [pickWordMode, setPickWordMode] = useState(false);
   const [selectedAnchor, setSelectedAnchor] = useState<WordAnchor | null>(null);
 
-  // Pagination layout measurements
   const scrollContainerRef = useRef<HTMLDivElement | null>(null);
   const paginatedViewportRef = useRef<HTMLDivElement | null>(null);
   const paginatedContentRef = useRef<HTMLDivElement | null>(null);
@@ -87,10 +89,11 @@ export function ReaderView({
   }, [chapter]);
 
   const effectiveHighlight = selectedAnchor ?? highlightedAnchor;
+  const bookSha = book?.sha256 ?? null;
 
   // Load book structure when book changes
   useEffect(() => {
-    if (!book) {
+    if (!book || !bookSha) {
       setStructure(null);
       setChapter(null);
       return;
@@ -100,13 +103,14 @@ export function ReaderView({
     setLoading(true);
     setError(null);
     setPickWordMode(false);
+    setTocOpen(false);
 
     const initialAnchor = highlightedAnchor ?? book.progress?.anchor ?? null;
     const targetSpine = initialAnchor?.spineIndex ?? 0;
     pendingScrollTargetRef.current = initialAnchor;
     setSelectedAnchor(initialAnchor);
 
-    void getBookStructure(book.sha256)
+    void getBookStructure(bookSha)
       .then((struct) => {
         if (!active) return;
         setStructure(struct);
@@ -127,7 +131,7 @@ export function ReaderView({
       active = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [book?.sha256]);
+  }, [bookSha]);
 
   // Activate pick-word mode when requested from RSVP view
   useEffect(() => {
@@ -152,15 +156,15 @@ export function ReaderView({
     }
   }, [highlightedAnchor, spineIndex, structure]);
 
-  // Load chapter content when spineIndex or book changes
+  // Load chapter content when bookSha, structure, or spineIndex changes
   useEffect(() => {
-    if (!book || !structure) return;
+    if (!bookSha || !structure) return;
     let active = true;
     setLoading(true);
     setError(null);
     setCurrentPage(0);
 
-    void getBookChapter(book.sha256, spineIndex)
+    void getBookChapter(bookSha, spineIndex)
       .then((loaded) => {
         if (!active) return;
         setChapter(loaded);
@@ -175,63 +179,75 @@ export function ReaderView({
     return () => {
       active = false;
     };
-  }, [book, structure, spineIndex]);
+  }, [bookSha, structure, spineIndex]);
 
-  const scheduleProgressSave = useCallback(
-    (anchor: WordAnchor, reachedEnd: boolean) => {
-      if (!book) return;
-      if (progressTimerRef.current !== null) {
-        window.clearTimeout(progressTimerRef.current);
-      }
-      progressTimerRef.current = window.setTimeout(() => {
-        void onSaveProgress(book.sha256, anchor, reachedEnd);
-      }, 350);
-    },
-    [book, onSaveProgress]
-  );
-
-  useEffect(() => {
-    return () => {
-      if (progressTimerRef.current !== null) {
-        window.clearTimeout(progressTimerRef.current);
-      }
-    };
+  const cancelPendingSave = useCallback(() => {
+    if (progressTimerRef.current !== null) {
+      window.clearTimeout(progressTimerRef.current);
+      progressTimerRef.current = null;
+    }
   }, []);
 
-  // Measure paginated viewport width & total pages
-  const recomputePagination = useCallback(() => {
-    if (readerSettings.viewMode !== "paginated") return;
-    const viewport = paginatedViewportRef.current;
-    const content = paginatedContentRef.current;
-    if (!viewport || !content) return;
+  const scheduleProgressSave = useCallback(
+    (anchor: WordAnchor) => {
+      if (!bookSha) return;
+      cancelPendingSave();
+      progressTimerRef.current = window.setTimeout(() => {
+        void onSaveProgress(bookSha, anchor, false);
+      }, 350);
+    },
+    [bookSha, cancelPendingSave, onSaveProgress]
+  );
 
-    const width = Math.max(280, Math.floor(viewport.clientWidth));
-    setViewportWidth(width);
+  useEffect(() => cancelPendingSave, [cancelPendingSave]);
 
-    requestAnimationFrame(() => {
-      const stride = width + PAGINATED_GAP_PX;
-      const pages = Math.max(
-        1,
-        Math.round((content.scrollWidth + PAGINATED_GAP_PX) / stride)
-      );
-      setTotalPages(pages);
-      setCurrentPage((prev) => Math.min(prev, pages - 1));
-    });
-  }, [readerSettings.viewMode]);
-
+  // 1. Track paginated viewport width via ResizeObserver (TOC is an overlay so width stays stable)
   useEffect(() => {
-    recomputePagination();
     if (readerSettings.viewMode !== "paginated") return;
     const viewport = paginatedViewportRef.current;
-    if (!viewport || typeof ResizeObserver === "undefined") return;
+    if (!viewport) return;
 
-    const observer = new ResizeObserver(() => recomputePagination());
+    const measureWidth = () => {
+      const w = Math.max(280, Math.floor(viewport.clientWidth));
+      setViewportWidth((prev) => (prev !== w ? w : prev));
+    };
+
+    measureWidth();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measureWidth);
     observer.observe(viewport);
     return () => observer.disconnect();
+  }, [readerSettings.viewMode, loading]);
+
+  // 2. Measure totalPages AFTER viewportWidth, fontSize, or chapter HTML commits to DOM
+  useEffect(() => {
+    if (readerSettings.viewMode !== "paginated" || !tokenized) return;
+    const content = paginatedContentRef.current;
+    if (!content) return;
+
+    let raf1 = 0;
+    let raf2 = 0;
+
+    raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => {
+        const stride = viewportWidth + PAGINATED_GAP_PX;
+        const pages = Math.max(
+          1,
+          Math.round((content.scrollWidth + PAGINATED_GAP_PX) / stride)
+        );
+        setTotalPages(pages);
+        setCurrentPage((prev) => Math.min(prev, pages - 1));
+      });
+    });
+
+    return () => {
+      cancelAnimationFrame(raf1);
+      cancelAnimationFrame(raf2);
+    };
   }, [
-    recomputePagination,
     readerSettings.viewMode,
     readerSettings.fontSizePx,
+    viewportWidth,
     tokenized?.annotatedHtml,
   ]);
 
@@ -244,12 +260,12 @@ export function ReaderView({
     if (!host || !tokenized) return;
 
     host
-      .querySelectorAll(".rsvp-word.word-highlighted")
+      .querySelectorAll(".word-highlighted")
       .forEach((el) => el.classList.remove("word-highlighted"));
 
     if (effectiveHighlight && effectiveHighlight.spineIndex === spineIndex) {
       const targetEl = host.querySelector<HTMLElement>(
-        `.rsvp-word[data-w="${effectiveHighlight.wordIndex}"]`
+        `[data-w="${effectiveHighlight.wordIndex}"]`
       );
       if (targetEl) {
         targetEl.classList.add("word-highlighted");
@@ -260,7 +276,7 @@ export function ReaderView({
     if (pending && pending.spineIndex === spineIndex) {
       pendingScrollTargetRef.current = null;
       const targetEl = host.querySelector<HTMLElement>(
-        `.rsvp-word[data-w="${pending.wordIndex}"]`
+        `[data-w="${pending.wordIndex}"]`
       );
       if (targetEl) {
         if (readerSettings.viewMode === "scroll") {
@@ -288,108 +304,55 @@ export function ReaderView({
     viewportWidth,
   ]);
 
-  // Track scroll progress in Scroll mode
+  // Track scroll progress in Scroll mode (never prematurely auto-completes; user clicks Finish book)
   const handleScrollProgress = useCallback(() => {
     if (readerSettings.viewMode !== "scroll" || !scrollContainerRef.current) {
       return;
     }
-    if (!tokenized || !structure) return;
+    if (!tokenized) return;
 
     const container = scrollContainerRef.current;
     const containerRect = container.getBoundingClientRect();
-    const isLastChapter = spineIndex >= structure.chapters.length - 1;
-    const atBottom =
-      container.scrollTop + container.clientHeight >=
-      container.scrollHeight - 24;
-
-    if (isLastChapter && atBottom) {
-      const lastToken = tokenized.tokens[tokenized.tokens.length - 1];
-      scheduleProgressSave(
-        {
-          spineIndex,
-          wordIndex: lastToken?.wordIndex ?? 0,
-          charOffset: lastToken?.charOffset ?? 0,
-        },
-        true
-      );
-      return;
-    }
-
-    const words = container.querySelectorAll<HTMLElement>(".rsvp-word");
+    const words = container.querySelectorAll<HTMLElement>("[data-w]");
     for (const el of words) {
       const rect = el.getBoundingClientRect();
       if (rect.bottom >= containerRect.top + 16) {
         const w = Number(el.dataset.w ?? 0);
         const token = tokenized.tokens[w];
-        scheduleProgressSave(
-          {
-            spineIndex,
-            wordIndex: w,
-            charOffset: token?.charOffset ?? 0,
-          },
-          false
-        );
+        scheduleProgressSave({
+          spineIndex,
+          wordIndex: w,
+          charOffset: token?.charOffset ?? 0,
+        });
         break;
       }
     }
-  }, [
-    readerSettings.viewMode,
-    tokenized,
-    structure,
-    spineIndex,
-    scheduleProgressSave,
-  ]);
+  }, [readerSettings.viewMode, tokenized, spineIndex, scheduleProgressSave]);
 
-  // Track page progress in Paginated mode
+  // Track page progress in Paginated mode (never prematurely auto-completes; user clicks Finish book)
   const savePaginatedPosition = useCallback(
     (pageIndex: number) => {
-      if (!tokenized || !structure || !paginatedContentRef.current) return;
-      const isLastChapter = spineIndex >= structure.chapters.length - 1;
-      const isLastPage = pageIndex >= totalPages - 1;
-
-      if (isLastChapter && isLastPage) {
-        const lastToken = tokenized.tokens[tokenized.tokens.length - 1];
-        scheduleProgressSave(
-          {
-            spineIndex,
-            wordIndex: lastToken?.wordIndex ?? 0,
-            charOffset: lastToken?.charOffset ?? 0,
-          },
-          true
-        );
-        return;
-      }
-
+      if (!tokenized || !paginatedContentRef.current) return;
       const stride = viewportWidth + PAGINATED_GAP_PX;
       const pageStartX = pageIndex * stride;
       const contentRect = paginatedContentRef.current.getBoundingClientRect();
       const words =
-        paginatedContentRef.current.querySelectorAll<HTMLElement>(".rsvp-word");
+        paginatedContentRef.current.querySelectorAll<HTMLElement>("[data-w]");
       for (const el of words) {
         const relX = el.getBoundingClientRect().left - contentRect.left;
         if (relX >= pageStartX - 2) {
           const w = Number(el.dataset.w ?? 0);
           const token = tokenized.tokens[w];
-          scheduleProgressSave(
-            {
-              spineIndex,
-              wordIndex: w,
-              charOffset: token?.charOffset ?? 0,
-            },
-            false
-          );
+          scheduleProgressSave({
+            spineIndex,
+            wordIndex: w,
+            charOffset: token?.charOffset ?? 0,
+          });
           break;
         }
       }
     },
-    [
-      tokenized,
-      structure,
-      spineIndex,
-      totalPages,
-      viewportWidth,
-      scheduleProgressSave,
-    ]
+    [tokenized, spineIndex, viewportWidth, scheduleProgressSave]
   );
 
   const goToChapter = useCallback(
@@ -405,13 +368,25 @@ export function ReaderView({
       if (scrollContainerRef.current) {
         scrollContainerRef.current.scrollTop = 0;
       }
-      scheduleProgressSave(
-        { spineIndex: clamped, wordIndex: 0, charOffset: 0 },
-        false
-      );
+      scheduleProgressSave({
+        spineIndex: clamped,
+        wordIndex: 0,
+        charOffset: 0,
+      });
     },
     [structure, scheduleProgressSave]
   );
+
+  const handleFinishBook = useCallback(() => {
+    if (!bookSha) return;
+    cancelPendingSave();
+    const lastToken = tokenized?.tokens[tokenized.tokens.length - 1];
+    void onFinishBook(bookSha, {
+      spineIndex,
+      wordIndex: lastToken?.wordIndex ?? 0,
+      charOffset: lastToken?.charOffset ?? 0,
+    });
+  }, [bookSha, cancelPendingSave, tokenized, spineIndex, onFinishBook]);
 
   const handleNextPage = useCallback(() => {
     if (currentPage < totalPages - 1) {
@@ -420,16 +395,8 @@ export function ReaderView({
       savePaginatedPosition(next);
     } else if (structure && spineIndex < structure.chapters.length - 1) {
       goToChapter(spineIndex + 1);
-    } else if (tokenized) {
-      const lastToken = tokenized.tokens[tokenized.tokens.length - 1];
-      scheduleProgressSave(
-        {
-          spineIndex,
-          wordIndex: lastToken?.wordIndex ?? 0,
-          charOffset: lastToken?.charOffset ?? 0,
-        },
-        true
-      );
+    } else {
+      handleFinishBook();
     }
   }, [
     currentPage,
@@ -438,8 +405,7 @@ export function ReaderView({
     structure,
     spineIndex,
     goToChapter,
-    tokenized,
-    scheduleProgressSave,
+    handleFinishBook,
   ]);
 
   const handlePrevPage = useCallback(() => {
@@ -486,7 +452,7 @@ export function ReaderView({
       charOffset: token.charOffset,
     };
     setSelectedAnchor(anchor);
-    scheduleProgressSave(anchor, false);
+    scheduleProgressSave(anchor);
 
     if (pickWordMode) {
       setPickWordMode(false);
@@ -504,7 +470,10 @@ export function ReaderView({
   };
 
   const adjustFontSize = (delta: number) => {
-    const nextSize = Math.max(12, Math.min(34, readerSettings.fontSizePx + delta));
+    const nextSize = Math.max(
+      12,
+      Math.min(34, readerSettings.fontSizePx + delta)
+    );
     onUpdateReaderSettings({ ...readerSettings, fontSizePx: nextSize });
   };
 
@@ -528,6 +497,7 @@ export function ReaderView({
 
   const chapterCount = structure?.chapters.length ?? 1;
   const isLastChapter = spineIndex >= chapterCount - 1;
+  const isLastPageOfBook = isLastChapter && currentPage >= totalPages - 1;
   const selectedToken =
     tokenized && effectiveHighlight?.spineIndex === spineIndex
       ? tokenized.tokens[effectiveHighlight.wordIndex]
@@ -634,7 +604,7 @@ export function ReaderView({
         </div>
       )}
 
-      {!pickWordMode && selectedToken && (
+      {!pickWordMode && selectedToken && selectedToken.kind === "word" && (
         <div className="reader-banner reader-banner-info">
           <span>
             {t.reader.selectedWordLabel}: <strong>„{selectedToken.text}“</strong>
@@ -662,35 +632,53 @@ export function ReaderView({
         </div>
       )}
 
-      {book.status === "completed" && isLastChapter && (
-        <div className="reader-banner reader-banner-done">
-          <CheckCircle2 size={16} />
-          <span>{t.reader.bookCompletedBanner}</span>
-        </div>
-      )}
-
       {error && <div className="alert alert-error">{error}</div>}
 
       <div className="reader-workspace">
         {tocOpen && structure && (
-          <aside className="card reader-toc" aria-label={t.reader.tocTitle}>
-            <h2>{t.reader.tocTitle}</h2>
-            <ol className="toc-list">
-              {structure.toc.map((item, idx) => (
-                <li key={`${item.spineIndex}-${idx}`}>
-                  <button
-                    type="button"
-                    className={`toc-item ${
-                      item.spineIndex === spineIndex ? "active" : ""
-                    }`}
-                    onClick={() => goToChapter(item.spineIndex)}
-                  >
-                    {item.title}
-                  </button>
-                </li>
-              ))}
-            </ol>
-          </aside>
+          <>
+            <div
+              className="toc-backdrop"
+              onClick={() => setTocOpen(false)}
+              aria-hidden="true"
+            />
+            <aside className="card reader-toc-overlay" aria-label={t.reader.tocTitle}>
+              <div className="toc-header">
+                <h2>{t.reader.tocTitle}</h2>
+                <button
+                  type="button"
+                  className="icon-button"
+                  onClick={() => setTocOpen(false)}
+                  aria-label="Close"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+              <ol className="toc-list">
+                {structure.toc.map((item, idx) => {
+                  const chSummary = structure.chapters[item.spineIndex];
+                  const isActive = item.spineIndex === spineIndex;
+                  return (
+                    <li key={`${item.spineIndex}-${idx}`}>
+                      <button
+                        type="button"
+                        className={`toc-item ${isActive ? "active" : ""}`}
+                        onClick={() => goToChapter(item.spineIndex)}
+                      >
+                        <span className="toc-item-title">{item.title}</span>
+                        {chSummary && (
+                          <span className="toc-item-meta">
+                            {chSummary.wordCount.toLocaleString()}{" "}
+                            {t.library.wordsLabel}
+                          </span>
+                        )}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ol>
+            </aside>
+          </>
         )}
 
         <section
@@ -724,6 +712,7 @@ export function ReaderView({
                   fontSize: `${readerSettings.fontSizePx}px`,
                   lineHeight: readerSettings.lineHeight,
                   fontFamily: readerSettings.fontFamily,
+                  width: `${viewportWidth}px`,
                   columnWidth: `${viewportWidth}px`,
                   columnGap: `${PAGINATED_GAP_PX}px`,
                   transform: `translateX(-${currentPage * pageStride}px)`,
@@ -748,16 +737,27 @@ export function ReaderView({
                 <span className="muted small">
                   {t.reader.pageOf} {currentPage + 1} / {totalPages}
                 </span>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={handleNextPage}
-                >
-                  {isLastChapter && currentPage >= totalPages - 1
-                    ? t.reader.markBookFinished
-                    : t.reader.nextPage}
-                  <ChevronRight size={15} />
-                </button>
+                {isLastPageOfBook ? (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={handleFinishBook}
+                  >
+                    <CheckCircle2 size={15} />
+                    {t.reader.markBookFinished}
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={handleNextPage}
+                  >
+                    {currentPage >= totalPages - 1 && !isLastChapter
+                      ? t.reader.nextChapter
+                      : t.reader.nextPage}
+                    <ChevronRight size={15} />
+                  </button>
+                )}
               </>
             ) : (
               <>
@@ -775,21 +775,7 @@ export function ReaderView({
                   <button
                     type="button"
                     className="btn btn-primary btn-sm"
-                    onClick={() => {
-                      const lastToken =
-                        tokenized?.tokens[tokenized.tokens.length - 1];
-                      if (book) {
-                        void onSaveProgress(
-                          book.sha256,
-                          {
-                            spineIndex,
-                            wordIndex: lastToken?.wordIndex ?? 0,
-                            charOffset: lastToken?.charOffset ?? 0,
-                          },
-                          true
-                        );
-                      }
-                    }}
+                    onClick={handleFinishBook}
                   >
                     <CheckCircle2 size={15} />
                     {t.reader.markBookFinished}

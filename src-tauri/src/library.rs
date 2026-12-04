@@ -497,7 +497,7 @@ pub fn update_reading_progress(
         reached_end,
     );
     let now = Utc::now().to_rfc3339();
-    let is_completed = reached_end || percentage >= 99.5;
+    let is_completed = reached_end;
 
     entry.status = if is_completed {
         BookStatus::Completed
@@ -506,7 +506,11 @@ pub fn update_reading_progress(
     };
     entry.progress = Some(ReadingProgress {
         anchor,
-        percentage: if is_completed { 100.0 } else { percentage },
+        percentage: if is_completed {
+            100.0
+        } else {
+            percentage.min(99.0)
+        },
         updated_at: now.clone(),
     });
     entry.last_opened_at = Some(now.clone());

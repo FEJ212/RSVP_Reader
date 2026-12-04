@@ -49,6 +49,7 @@ function AppContent({
   requestPickWordInReader,
   busy,
   error,
+  rescanNotice,
   health,
   activeTab,
   setActiveTab,
@@ -67,6 +68,7 @@ function AppContent({
   onClearCover,
   onChangeStatus,
   onSaveProgress,
+  onFinishBook,
   onSelectWordForRsvp,
   onExitRsvpToReader,
   onPickWordFromRsvp,
@@ -79,6 +81,7 @@ function AppContent({
   requestPickWordInReader: boolean;
   busy: boolean;
   error: string | null;
+  rescanNotice: string | null;
   health: HealthCheckResult | null;
   activeTab: ActiveTab;
   setActiveTab: (tab: ActiveTab) => void;
@@ -106,6 +109,7 @@ function AppContent({
     anchor: WordAnchor,
     reachedEnd: boolean
   ) => Promise<void>;
+  onFinishBook: (sha256: string, anchor: WordAnchor) => Promise<void>;
   onSelectWordForRsvp: (
     anchor: WordAnchor,
     tokens: ChapterWordToken[],
@@ -175,6 +179,7 @@ function AppContent({
             overview={overview}
             busy={busy}
             error={error}
+            rescanNotice={rescanNotice}
             onConnectFolder={onConnectFolder}
             onRescan={onRescan}
             onAddEpubTauri={onAddEpubTauri}
@@ -198,6 +203,7 @@ function AppContent({
             onBackToLibrary={() => setActiveTab("library")}
             onUpdateReaderSettings={onUpdateReaderSettings}
             onSaveProgress={onSaveProgress}
+            onFinishBook={onFinishBook}
             onSelectWordForRsvp={onSelectWordForRsvp}
           />
         )}
@@ -561,8 +567,10 @@ export function App() {
   const [activeTab, setActiveTab] = useState<ActiveTab>("library");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [rescanNotice, setRescanNotice] = useState<string | null>(null);
   const [health, setHealth] = useState<HealthCheckResult | null>(null);
   const startupHandledRef = useRef(false);
+  const rescanNoticeTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", settings.theme);
@@ -665,6 +673,75 @@ export function App() {
     []
   );
 
+  const handleFinishBook = useCallback(
+    async (sha256: string, anchor: WordAnchor) => {
+      try {
+        const updated = await updateReadingProgress(sha256, anchor, true);
+        setOverview(updated);
+        setActiveTab("library");
+      } catch (err: unknown) {
+        setError(err instanceof Error ? err.message : String(err));
+      }
+    },
+    []
+  );
+
+  const handleRescan = useCallback(async () => {
+    setBusy(true);
+    setError(null);
+    setRescanNotice(null);
+    const started = Date.now();
+    try {
+      const next = await rescanLibrary();
+      const elapsed = Date.now() - started;
+      if (elapsed < 400) {
+        await new Promise((r) => window.setTimeout(r, 400 - elapsed));
+      }
+      setOverview(next);
+      const count = next.books.length;
+      const msg =
+        settings.language === "cs"
+          ? `Knihovna obnovena — ${count} knih aktuálních.`
+          : `Library rescanned — ${count} books up to date.`;
+      setRescanNotice(msg);
+      if (rescanNoticeTimerRef.current !== null) {
+        window.clearTimeout(rescanNoticeTimerRef.current);
+      }
+      rescanNoticeTimerRef.current = window.setTimeout(() => {
+        setRescanNotice(null);
+      }, 3200);
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setBusy(false);
+    }
+  }, [settings.language]);
+
+  const handleOpenBook = useCallback((book: LibraryBookView) => {
+    setActiveBookSha(book.sha256);
+    setRsvpAutoStart(false);
+
+    if (book.status === "completed") {
+      // "Read again" immediately switches Completed -> Reading from Chapter 1, word 0
+      const startAnchor: WordAnchor = {
+        spineIndex: 0,
+        wordIndex: 0,
+        charOffset: 0,
+      };
+      setHighlightedAnchor(startAnchor);
+      setActiveTab("reader");
+      void updateReadingProgress(book.sha256, startAnchor, false)
+        .then((updated) => setOverview(updated))
+        .catch((err: unknown) => {
+          setError(err instanceof Error ? err.message : String(err));
+        });
+      return;
+    }
+
+    setHighlightedAnchor(book.progress?.anchor ?? null);
+    setActiveTab("reader");
+  }, []);
+
   const handleSelectWordForRsvp = useCallback(
     (
       anchor: WordAnchor,
@@ -706,6 +783,7 @@ export function App() {
         requestPickWordInReader={requestPickWordInReader}
         busy={busy}
         error={error}
+        rescanNotice={rescanNotice}
         health={health}
         activeTab={activeTab}
         setActiveTab={(tab) => {
@@ -719,17 +797,12 @@ export function App() {
         onUpdateReaderSettings={handleUpdateReaderSettings}
         onUpdateRsvpSettings={handleUpdateRsvpSettings}
         onConnectFolder={() => runAction(() => pickAndSetLibraryDirectory())}
-        onRescan={() => runAction(() => rescanLibrary())}
+        onRescan={handleRescan}
         onAddEpubTauri={() => runAction(() => pickAndAddEpubFile())}
         onAddEpubBrowserFile={(file) =>
           runAction(() => addBrowserPreviewEpubFile(file))
         }
-        onOpenBook={(book) => {
-          setActiveBookSha(book.sha256);
-          setHighlightedAnchor(book.progress?.anchor ?? null);
-          setRsvpAutoStart(false);
-          setActiveTab("reader");
-        }}
+        onOpenBook={handleOpenBook}
         onSaveMetadata={(sha, title, author, reset) =>
           runAction(() => updateBookMetadata(sha, title, author, reset))
         }
@@ -742,6 +815,7 @@ export function App() {
           runAction(() => setBookStatus(sha, status))
         }
         onSaveProgress={handleSaveProgress}
+        onFinishBook={handleFinishBook}
         onSelectWordForRsvp={handleSelectWordForRsvp}
         onExitRsvpToReader={handleExitRsvpToReader}
         onPickWordFromRsvp={handlePickWordFromRsvp}

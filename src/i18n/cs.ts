@@ -36,6 +36,8 @@ export const cs: TranslationDictionary = {
     editMetadata: "Upravit metadata",
     noCoverBadge: "Bez přebalu",
     customBadge: "Upraveno",
+    rescanSuccess: "Knihovna obnovena",
+    booksUpToDate: "knih aktuálních",
     skippedWarning: "Některé soubory se nepodařilo načíst:",
   },
   metadataModal: {
@@ -99,6 +101,9 @@ export const cs: TranslationDictionary = {
     nextParagraph: "Další odstavec",
     minLeft: "min do konce kapitoly",
     bookCompleted: "Kniha je dočtena! V knihovně byla označena jako Dokončený.",
+    imageModalTitle: "Obrázek v knize (RSVP pozastaveno)",
+    imageModalHint: "Klikněte kamkoliv nebo stiskněte Mezerník pro návrat do RSVP",
+    imageModalClose: "Zpět do RSVP (připraveno ke spuštění)",
     shortcutsHint:
       "Mezerník: Play/Pauza · ←/→: Slovo · Shift+←/→: Věta · ↑/↓: ±25 WPM · Esc: Zpět do čtečky",
   },

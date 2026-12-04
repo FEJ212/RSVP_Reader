@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   decodeHtmlEntities,
+  splitCompoundRawPiece,
   tokenizeSanitizedChapter,
 } from "./chapterTokenizer";
 
@@ -22,29 +23,55 @@ describe("chapterTokenizer", () => {
     ]);
     expect(result.tokens.map((t) => t.wordIndex)).toEqual([0, 1, 2, 3, 4, 5, 6]);
 
-    // Block boundaries set paragraphBreakAfter on the last word of each block
     expect(result.tokens[1]?.paragraphBreakAfter).toBe(true);
     expect(result.tokens[4]?.paragraphBreakAfter).toBe(true);
     expect(result.tokens[6]?.paragraphBreakAfter).toBe(true);
     expect(result.tokens[0]?.paragraphBreakAfter).toBe(false);
 
-    // Annotated HTML preserves inline formatting and assigns matching data-w attributes
     expect(result.annotatedHtml).toContain('data-w="0">Chapter</span>');
     expect(result.annotatedHtml).toContain(
       '<em><span class="rsvp-word" data-w="3">world</span></em>'
     );
   });
 
-  it("handles inline formatting splits cleanly without dropping text", () => {
-    const html = "<p>Read <strong>fast</strong> and <i>clearly</i>.</p>";
+  it("splits hyphenated and em-dash compound words cleanly for RSVP", () => {
+    expect(splitCompoundRawPiece("slovo1-slovo2")).toEqual([
+      "slovo1-",
+      "slovo2",
+    ]);
+    expect(splitCompoundRawPiece("center—usually")).toEqual([
+      "center—",
+      "usually",
+    ]);
+    expect(splitCompoundRawPiece("e-mail")).toEqual(["e-mail"]);
+
+    const html = "<p>Read slovo1-slovo2 and center&mdash;usually now.</p>";
     const result = tokenizeSanitizedChapter(0, html);
     expect(result.tokens.map((t) => t.text)).toEqual([
       "Read",
-      "fast",
+      "slovo1-",
+      "slovo2",
       "and",
-      "clearly",
-      ".",
+      "center—",
+      "usually",
+      "now.",
     ]);
+  });
+
+  it("emits image tokens for embedded img tags in chapter order", () => {
+    const html =
+      '<p>Before image.</p><figure><img src="data:image/webp;base64,AAA" alt="ORP Diagram" /></figure><p>After image.</p>';
+    const result = tokenizeSanitizedChapter(1, html);
+
+    expect(result.tokens.map((t) => ({ kind: t.kind, text: t.text }))).toEqual([
+      { kind: "word", text: "Before" },
+      { kind: "word", text: "image." },
+      { kind: "image", text: "ORP Diagram" },
+      { kind: "word", text: "After" },
+      { kind: "word", text: "image." },
+    ]);
+    expect(result.tokens[2]?.imageSrc).toBe("data:image/webp;base64,AAA");
+    expect(result.annotatedHtml).toContain('data-w="2"');
   });
 
   it("decodes named and numeric HTML entities", () => {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { ChapterWordToken } from "./chapterTokenizer";
 import {
+  computeAdaptiveFontScale,
   computeOrpIndex,
   computeWordDelayMs,
   findNextParagraphIndex,
@@ -114,16 +115,34 @@ describe("rsvpEngine adaptive timing", () => {
     );
     expect(first).toBeGreaterThan(steady);
   });
+
+  it("protects very long words with extra dwell time and adaptive font scaling", () => {
+    const fastSettings = { ...settings, wpm: 600 };
+    const veryLong = computeWordDelayMs(
+      { text: "nejneobhospodařovávatelnějšími", paragraphBreakAfter: false },
+      fastSettings,
+      10
+    );
+    const medium = computeWordDelayMs(
+      { text: "reading", paragraphBreakAfter: false },
+      fastSettings,
+      10
+    );
+    expect(veryLong).toBeGreaterThanOrEqual(240);
+    expect(veryLong).toBeGreaterThan(medium * 2);
+    expect(computeAdaptiveFontScale("short")).toBe(1.0);
+    expect(computeAdaptiveFontScale("nejneobhospodařovávatelnějšími")).toBeLessThan(0.7);
+  });
 });
 
 describe("rsvpEngine sentence and paragraph navigation", () => {
   const tokens: ChapterWordToken[] = [
-    { spineIndex: 0, wordIndex: 0, text: "First", charOffset: 0, paragraphBreakAfter: false },
-    { spineIndex: 0, wordIndex: 1, text: "sentence.", charOffset: 6, paragraphBreakAfter: false },
-    { spineIndex: 0, wordIndex: 2, text: "Second", charOffset: 16, paragraphBreakAfter: false },
-    { spineIndex: 0, wordIndex: 3, text: "line!", charOffset: 23, paragraphBreakAfter: true },
-    { spineIndex: 0, wordIndex: 4, text: "New", charOffset: 29, paragraphBreakAfter: false },
-    { spineIndex: 0, wordIndex: 5, text: "paragraph.", charOffset: 33, paragraphBreakAfter: true },
+    { spineIndex: 0, wordIndex: 0, kind: "word", text: "First", charOffset: 0, paragraphBreakAfter: false },
+    { spineIndex: 0, wordIndex: 1, kind: "word", text: "sentence.", charOffset: 6, paragraphBreakAfter: false },
+    { spineIndex: 0, wordIndex: 2, kind: "word", text: "Second", charOffset: 16, paragraphBreakAfter: false },
+    { spineIndex: 0, wordIndex: 3, kind: "word", text: "line!", charOffset: 23, paragraphBreakAfter: true },
+    { spineIndex: 0, wordIndex: 4, kind: "word", text: "New", charOffset: 29, paragraphBreakAfter: false },
+    { spineIndex: 0, wordIndex: 5, kind: "word", text: "paragraph.", charOffset: 33, paragraphBreakAfter: true },
   ];
 
   it("navigates sentences cleanly backward and forward", () => {

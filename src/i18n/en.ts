@@ -34,6 +34,8 @@ export const en = {
     editMetadata: "Edit metadata",
     noCoverBadge: "No cover",
     customBadge: "Custom",
+    rescanSuccess: "Library rescanned",
+    booksUpToDate: "books up to date",
     skippedWarning: "Some files could not be parsed:",
   },
   metadataModal: {
@@ -97,6 +99,9 @@ export const en = {
     nextParagraph: "Next paragraph",
     minLeft: "min left",
     bookCompleted: "Book finished! Marked as Completed in your Library.",
+    imageModalTitle: "Illustration in book (RSVP paused)",
+    imageModalHint: "Click anywhere or press Space to return to RSVP",
+    imageModalClose: "Back to RSVP (paused)",
     shortcutsHint:
       "Space: Play/Pause · ←/→: Word · Shift+←/→: Sentence · ↑/↓: ±25 WPM · Esc: Return to Reader",
   },
