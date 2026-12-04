@@ -1,0 +1,49 @@
+# Dependencies & package managers
+node_modules/
+.pnpm-store/
+
+# Vite / frontend builds
+dist/
+dist-ssr/
+*.local
+
+# Rust / Tauri
+target/
+src-tauri/target/
+src-tauri/WixTools/
+*.rs.bk
+
+# Android / Gradle (Tauri mobile)
+src-tauri/gen/android/app/build/
+src-tauri/gen/android/.gradle/
+src-tauri/gen/android/local.properties
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Logs & caches
+logs/
+*.log
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+.eslintcache
+.vite/
+
+# Local app/test library state
+.rsvpreader/
+
+# Editors & OS
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
