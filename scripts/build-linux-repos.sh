@@ -85,8 +85,10 @@ if [[ "${GPG_ENABLED}" -eq 1 ]]; then
   fi
   cat > "${HOME}/.rpmmacros" <<EOF
 %_signature gpg
+%__gpg /usr/bin/gpg
 %_gpg_name ${GPG_KEY_ID}
-%__gpg_sign_cmd %{__gpg} --batch --no-verbose --no-armor --no-secmem-warning --pinentry-mode loopback ${PASS_OPT} --digest-algo sha256 -u "%{_gpg_name}" -sbo %{__signature_filename} -- %{__plaintext_filename}
+%_gpg_digest_algo sha256
+%_gpg_sign_cmd_extra_args --batch --pinentry-mode loopback ${PASS_OPT}
 EOF
   rpmsign --addsign "${OUT_DIR}/rpm/${RPM_BASENAME}"
 fi

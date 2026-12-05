@@ -1,6 +1,6 @@
 [package]
 name = "rsvpreader"
-version = "0.2.0"
+version = "0.2.1"
 description = "Offline-first e-book & document reader with word-accurate RSVP mode"
 authors = ["FEJ212"]
 license = "GPL-3.0-only"
