@@ -564,6 +564,20 @@ body,
   background: var(--status-completed-dot);
 }
 
+.format-badge {
+  position: absolute;
+  top: 0.55rem;
+  right: 0.55rem;
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  padding: 0.16rem 0.42rem;
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text-muted);
+  border: 1px solid var(--border-strong);
+}
+
 .book-info {
   padding: 0.85rem 0.9rem;
   display: flex;

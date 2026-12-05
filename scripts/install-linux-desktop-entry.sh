@@ -50,13 +50,13 @@ cat > "${APPS_DIR}/rsvpreader.desktop" <<EOF
 [Desktop Entry]
 Type=Application
 Name=RSVPreader
-GenericName=EPUB & RSVP Reader
-Comment=Offline-first EPUB reader with word-accurate RSVP mode
+GenericName=E-book & RSVP Reader
+Comment=Offline-first e-book & document reader with word-accurate RSVP mode
 Exec="${EXEC_TARGET}" %f
 Icon=rsvpreader
 Terminal=false
 Categories=Office;Viewer;Literature;
-MimeType=application/epub+zip;
+MimeType=application/epub+zip;text/plain;text/markdown;text/html;application/x-fictionbook+xml;application/vnd.openxmlformats-officedocument.wordprocessingml.document;application/vnd.oasis.opendocument.text;
 StartupNotify=true
 StartupWMClass=rsvpreader
 EOF

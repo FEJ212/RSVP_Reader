@@ -18,6 +18,18 @@ import { useI18n } from "../i18n";
 import { isTauriRuntime } from "../services/backend";
 import { MetadataModal } from "./MetadataModal";
 
+function getBookFormatBadge(relativePath: string): string {
+  const lower = relativePath.toLowerCase();
+  if (lower.endsWith(".fb2.zip") || lower.endsWith(".fb2")) return "FB2";
+  if (lower.endsWith(".epub")) return "EPUB";
+  if (lower.endsWith(".md") || lower.endsWith(".markdown")) return "MD";
+  if (lower.endsWith(".txt")) return "TXT";
+  if (lower.endsWith(".docx")) return "DOCX";
+  if (lower.endsWith(".odt")) return "ODT";
+  if (lower.endsWith(".html") || lower.endsWith(".htm")) return "HTML";
+  return "DOC";
+}
+
 interface LibraryViewProps {
   overview: LibraryOverview | null;
   busy: boolean;
@@ -167,7 +179,7 @@ export function LibraryView({
             <input
               ref={epubInputRef}
               type="file"
-              accept=".epub,application/epub+zip"
+              accept=".epub,.txt,.md,.markdown,.fb2,.fb2.zip,.docx,.odt,.html,.htm,application/epub+zip,text/plain,text/markdown,text/html,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.oasis.opendocument.text"
               className="sr-only"
               onChange={(e) => void handleBrowserEpubInput(e)}
             />
@@ -254,6 +266,9 @@ export function LibraryView({
                 )}
                 <span className={`status-badge status-${book.status}`}>
                   {statusLabel(book.status)}
+                </span>
+                <span className="format-badge">
+                  {getBookFormatBadge(book.relativePath)}
                 </span>
               </div>
 

@@ -190,7 +190,7 @@ export async function checkBackendHealth(): Promise<HealthCheckResult> {
     return {
       status: "ok",
       runtime: "browser-mock",
-      appVersion: "0.1.1",
+      appVersion: "0.2.0",
     };
   }
   return invoke<HealthCheckResult>("health_check");
@@ -461,7 +461,12 @@ export async function pickAndAddEpubFile(): Promise<LibraryOverview | null> {
   const selected = await open({
     directory: false,
     multiple: false,
-    filters: [{ name: "EPUB Books", extensions: ["epub"] }],
+    filters: [
+      {
+        name: "Supported Books & Documents",
+        extensions: ["epub", "txt", "md", "markdown", "fb2", "zip", "docx", "odt", "html", "htm"],
+      },
+    ],
   });
   if (typeof selected !== "string") {
     return null;
@@ -472,8 +477,23 @@ export async function pickAndAddEpubFile(): Promise<LibraryOverview | null> {
 export async function addBrowserPreviewEpubFile(
   file: File
 ): Promise<LibraryOverview> {
-  if (!file.name.toLowerCase().endsWith(".epub")) {
-    throw new Error("Selected file must have a .epub extension.");
+  const lower = file.name.toLowerCase();
+  const supported = [
+    ".epub",
+    ".txt",
+    ".md",
+    ".markdown",
+    ".fb2",
+    ".fb2.zip",
+    ".docx",
+    ".odt",
+    ".html",
+    ".htm",
+  ];
+  if (!supported.some((ext) => lower.endsWith(ext))) {
+    throw new Error(
+      "Unsupported file format. Supported: .epub, .txt, .md, .fb2, .fb2.zip, .docx, .odt, .html, .htm."
+    );
   }
   const sha256 = await hashFileSha256Browser(file);
   const current = readBrowserState();
@@ -481,7 +501,9 @@ export async function addBrowserPreviewEpubFile(
     return current;
   }
 
-  const stem = file.name.replace(/\.epub$/i, "").replace(/[-_]+/g, " ");
+  const stem = file.name
+    .replace(/\.(fb2\.zip|epub|txt|markdown|md|fb2|docx|odt|html|htm)$/i, "")
+    .replace(/[-_]+/g, " ");
   const now = new Date().toISOString();
   const newBook: LibraryBookView = {
     sha256,

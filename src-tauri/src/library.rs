@@ -6,9 +6,11 @@ use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use walkdir::WalkDir;
 
+use crate::documents::{
+    is_supported_path, load_document_chapter, parse_document_metadata, parse_document_structure,
+};
 use crate::epub::{
-    compute_file_sha256, cover_bytes_to_data_url, load_epub_chapter, parse_epub_metadata,
-    parse_epub_structure, ChapterSummary, LoadedChapter, TocItem,
+    compute_file_sha256, cover_bytes_to_data_url, ChapterSummary, LoadedChapter, TocItem,
 };
 use crate::error::{AppError, AppResult};
 use crate::state::{
@@ -111,7 +113,7 @@ pub fn scan_library(config_dir: &Path) -> AppResult<LibraryOverview> {
             })
             .flatten()
         {
-            if entry.file_type().is_file() && is_epub_path(entry.path()) {
+            if entry.file_type().is_file() && is_supported_path(entry.path()) {
                 let rel = entry
                     .path()
                     .strip_prefix(root)
@@ -128,7 +130,7 @@ pub fn scan_library(config_dir: &Path) -> AppResult<LibraryOverview> {
     // Also include any standalone books added outside the library folder.
     for standalone in &cfg.standalone_books {
         let path = PathBuf::from(standalone);
-        if path.exists() && path.is_file() && is_epub_path(&path) && seen_paths.insert(path.clone())
+        if path.exists() && path.is_file() && is_supported_path(&path) && seen_paths.insert(path.clone())
         {
             let name = path
                 .file_name()
@@ -159,7 +161,7 @@ pub fn scan_library(config_dir: &Path) -> AppResult<LibraryOverview> {
 
         let needs_parse = !state.books.contains_key(&sha256);
         if needs_parse {
-            match parse_epub_metadata(&abs_path) {
+            match parse_document_metadata(&abs_path) {
                 Ok(parsed) => {
                     if let Some(cover_bytes) = parsed.cover_webp_bytes {
                         let _ = save_cached_epub_cover(&state_root, &sha256, &cover_bytes);
@@ -223,18 +225,18 @@ pub fn scan_library(config_dir: &Path) -> AppResult<LibraryOverview> {
 pub fn add_epub_file(config_dir: &Path, source_path: &Path) -> AppResult<LibraryOverview> {
     if !source_path.exists() || !source_path.is_file() {
         return Err(AppError::NotFound(format!(
-            "EPUB file not found: {}",
+            "Document file not found: {}",
             source_path.display()
         )));
     }
-    if !is_epub_path(source_path) {
+    if !is_supported_path(source_path) {
         return Err(AppError::InvalidEpub(
-            "Selected file does not have .epub extension".to_string(),
+            "Unsupported file format. Supported formats: .epub, .txt, .md, .fb2, .fb2.zip, .docx, .odt, .html, .htm".to_string(),
         ));
     }
 
-    // Validate the EPUB safely BEFORE copying or registering.
-    let _ = parse_epub_metadata(source_path)?;
+    // Validate the document safely BEFORE copying or registering.
+    let _ = parse_document_metadata(source_path)?;
 
     let mut cfg = load_local_config(config_dir)?;
     if let Some(ref lib_dir_str) = cfg.library_directory {
@@ -460,8 +462,8 @@ pub fn delete_book(config_dir: &Path, sha256: &str) -> AppResult<LibraryOverview
 
 pub fn get_book_structure(config_dir: &Path, sha256: &str) -> AppResult<BookStructureView> {
     validate_sha256_key(sha256)?;
-    let epub_path = resolve_book_path(config_dir, sha256)?;
-    let parsed = parse_epub_structure(&epub_path)?;
+    let doc_path = resolve_book_path(config_dir, sha256)?;
+    let parsed = parse_document_structure(&doc_path)?;
 
     let (state_root, mut state) = load_active_state(config_dir)?;
     let now = Utc::now().to_rfc3339();
@@ -503,8 +505,8 @@ pub fn get_book_chapter(
     spine_index: usize,
 ) -> AppResult<LoadedChapter> {
     validate_sha256_key(sha256)?;
-    let epub_path = resolve_book_path(config_dir, sha256)?;
-    load_epub_chapter(&epub_path, spine_index)
+    let doc_path = resolve_book_path(config_dir, sha256)?;
+    load_document_chapter(&doc_path, spine_index)
 }
 
 pub fn update_reading_progress(
@@ -670,28 +672,28 @@ fn sort_books_for_library(books: &mut [LibraryBookView]) {
     });
 }
 
-fn is_epub_path(path: &Path) -> bool {
-    path.extension()
-        .and_then(|ext| ext.to_str())
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("epub"))
-}
-
 fn unique_destination_path(dir: &Path, file_name: &std::ffi::OsStr) -> PathBuf {
     let initial = dir.join(file_name);
     if !initial.exists() {
         return initial;
     }
-    let stem = Path::new(file_name)
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "book".to_string());
+    let raw = file_name.to_string_lossy();
+    let lower = raw.to_ascii_lowercase();
+    let (stem, ext) = if lower.ends_with(".fb2.zip") {
+        (raw[..raw.len().saturating_sub(8)].to_string(), ".fb2.zip".to_string())
+    } else if let Some(dot) = raw.rfind('.') {
+        (raw[..dot].to_string(), raw[dot..].to_string())
+    } else {
+        (raw.into_owned(), String::new())
+    };
+    let stem = if stem.is_empty() { "document".to_string() } else { stem };
     for i in 1..10_000 {
-        let candidate = dir.join(format!("{stem}-{i}.epub"));
+        let candidate = dir.join(format!("{stem}-{i}{ext}"));
         if !candidate.exists() {
             return candidate;
         }
     }
-    dir.join(format!("{stem}-{}.epub", Utc::now().timestamp()))
+    dir.join(format!("{stem}-{}{ext}", Utc::now().timestamp()))
 }
 
 #[cfg(test)]

@@ -5,8 +5,8 @@
 <h1 align="center">RSVPreader</h1>
 
 <p align="center">
-  <strong>Offline čtečka EPUB knih s integrovaným režimem rychločtení (RSVP)</strong><br>
-  Pro Windows, Linux a Android · 100 % offline · bez účtu a telemetrie · čeština i angličtina · licence GNU GPLv3
+  <strong>Offline čtečka e-knih a dokumentů s integrovaným režimem rychločtení (RSVP)</strong><br>
+  EPUB · FB2 · Markdown · TXT · DOCX · ODT · HTML · Windows, Linux a Android · 100 % offline · GNU GPLv3
 </p>
 
 <p align="center">
@@ -67,7 +67,7 @@ sudo zypper in -y rsvpreader
 
 ## Co RSVPreader umí
 
-- **Všechny tvoje `.epub` knihy na jednom místě** – při prvním spuštění jen vybereš složku se svými knihami (na Androidu i PC) nebo přidáš jednotlivý `.epub` soubor.
+- **Široká podpora formátů na jednom místě** – čte **`.epub`**, **`.fb2` / `.fb2.zip`** (FictionBook 2 vč. přebalů a ilustrací), **`.md`** (Markdown), **`.txt`** (vč. českých kódování), **`.docx`** (Word), **`.odt`** (LibreOffice) i **`.html` / `.htm`** (bezpečně sanitizované offline). Stačí vybrat složku s knihami nebo přidat jednotlivý soubor.
 - **Klasická čtečka i rychločtení RSVP v jedné aplikaci**:
   - Čti klasicky v režimu **plynulého scrollování** nebo **stránkování (Paginated)**.
   - Kdykoliv skoč od konkrétního slova do **RSVP režimu** (slova se zobrazují na jednom pevném místě se zvýrazněným fixačním písmenem – ORP, takže oči nemusí skákat po řádku).
@@ -181,7 +181,7 @@ Lokální nastavení specifická pro zařízení (cesta/URI k připojenému adre
 </details>
 
 <details>
-<summary><strong>3. Architektonická rozhodnutí (ADR-001 až ADR-010)</strong></summary>
+<summary><strong>3. Architektonická rozhodnutí (ADR-001 až ADR-011)</strong></summary>
 
 | ID | Téma | Stav | Rozhodnutí |
 |---|---|---|---|
@@ -195,6 +195,7 @@ Lokální nastavení specifická pro zařízení (cesta/URI k připojenému adre
 | **ADR-008** | Vývojové a buildovací prostředí | **Schváleno** | Vývoj (React/Vite + Rust testy/checky) i lokální sestavování nativních balíčků pro **Linux** (`.AppImage`, `.rpm`, binárka) a **Android** (`.apk` podepsané stálým lokálním keystorem mimo Git v `~/.config/rsvpreader-signing/`) běží izolovaně přes **Docker Compose** (bez instalace Node/Rust/Android SDK na host PC). Multiplatformní produkční sestavení pro **Windows** (`.exe` NSIS + `.msi`), Linux a Android i publikace do **GitHub Releases** zajišťuje **GitHub Actions** (`.github/workflows/release.yml`, spouštěné tagem `v*` nebo ručně). |
 | **ADR-009** | Licence a verzování projektu | **Schváleno** | Projekt je licencován pod **GNU GPLv3 (`GPL-3.0-only`)** (`LICENSE`). Verzování se řídí formátem `X.Y.Z` (`Z` +1 po každé úpravě, `Y` návrh + schválení uživatele, `X` pouze z iniciativy uživatele). |
 | **ADR-010** | Distribuce Linux repozitářů a Android Play Store standard | **Schváleno** | **Linux**: vlastní balíčkovací repozitáře pro **DNF (Fedora/RHEL)**, **APT (Ubuntu/Debian/Mint)**, **Pacman (Arch/Manjaro)** a **Zypper (openSUSE)** publikované automaticky z CI na **GitHub Pages** (`https://fej212.github.io/RSVP_Reader/`) s volitelným GPG podpisem (`LINUX_REPO_GPG_PRIVATE_KEY`) a čistým názvem balíčku `rsvpreader` (`src-tauri/tauri.linux.conf.json`). **Android**: industry-standard **Upload Keystore** (uložený bezpečně lokálně + v GitHub Secrets) pro podepisování `.apk` (GitHub Releases) i **`.aab` (Android App Bundle)** pro budoucí **Google Play App Signing** na Google Play Store. |
+| **ADR-011** | Podpora dalších read-only formátů dokumentů (`0.2.0`) | **Schváleno** | Rozšíření backendu o jednotný modul `src-tauri/src/documents.rs` podporující **`.txt`, `.md`, `.fb2`, `.fb2.zip`, `.docx`, `.odt`, `.html`, `.htm`** vedle `.epub` (přidány čistě Rust knihovny `pulldown-cmark` a `encoding_rs`). Všechny formáty jsou převáděny na sanitizované HTML kapitoly (`LoadedChapter`) se stejnými bezpečnostními limity (Zip Slip / Zip Bomb, `ammonia`, WebP normalizace obrázků) a sdílejí beze zbytku čtečku, TOC, RSVP, SHA-256 knihovnu i Android SAF. |
 
 </details>
 
@@ -235,12 +236,12 @@ docker compose --profile android run --rm android bash -c "cd /app && npx tauri 
 6. **Fáze 5** – Android SAF integrace, lokální buildy (Linux `.AppImage`/`.rpm`, Android `.apk`) a GitHub Actions CI/CD pro Windows, Linux a Android Releases.
 
 ### Aktuální stav a další kroky
-- **Aktuální verze**: **`0.1.1`** (licence **GNU GPLv3**).
-- **Stav**: Připravena verze `0.1.1` s pravidlem verzování `X.Y.Z`, licencí GPLv3, opraveným názvem Linux balíčku (`rsvpreader` namísto `rsv-preader`), automatickou publikací Linux repozitářů (**DNF, APT, Pacman, Zypper**) na GitHub Pages a sestavováním podepsaného Android **`.aab`** pro Google Play Store vedle `.apk`.
+- **Aktuální verze**: **`0.2.0`** (licence **GNU GPLv3**).
+- **Stav**: Implementována plná podpora 8 nových formátů (`.txt`, `.md`, `.fb2`, `.fb2.zip`, `.docx`, `.odt`, `.html`, `.htm`) vedle `.epub` napříč Rust backendem (Desktop FS + Android SAF), UI (formátové štítky na kartách, file pickery, i18n EN/CZ) i Linux `.desktop` MIME typy, včetně unit testů pro všechny formáty.
 - **Další kroky**:
-  1. Na GitHubu jednorázově zapnout **Settings → Pages → Source: GitHub Actions** a doplnit Secrets pro trvalý Android Upload Keystore (`ANDROID_KEYSTORE_*`) a GPG klíč Linux repozitářů (`LINUX_REPO_GPG_PRIVATE_KEY`).
-  2. Commitnout, pushnout a otagovat `v0.1.1` — tím se automaticky zveřejní DNF/APT/Pacman/Zypper repozitáře i nový release.
-  3. Do budoucna nahrát podepsané `.aab` na Google Play Console (Play App Signing) a zvážit přidání dalších čistě textových read-only formátů (`.txt`, `.md`, `.fb2`, `.docx`/`.odt`).
+  1. Po schválení uživatelem commitnout, pushnout a vydat tag **`v0.2.0`** (automatický build pro Windows, Linux, Android `.apk` + `.aab` a aktualizace DNF/APT/Pacman/Zypper repozitářů na GitHub Pages).
+  2. Otestovat automatický upgrade přes `sudo dnf upgrade` na Fedoře a aktualizaci podepsaného `.apk` na Androidu.
+  3. Do budoucna nahrát podepsané `.aab` na Google Play Console (Play App Signing).
 
 </details>
 
@@ -270,6 +271,7 @@ docker compose --profile android run --rm android bash -c "cd /app && npx tauri 
 | 2026-12-05 | Přepsána horní část `README.md` do přehledné uživatelské podoby s výrazným rychlým odkazem na GitHub Releases (`releases/latest`), tabulkou instalátorů pro Windows/Linux/Android, přehledem funkcí a ovládáním; kompletní technická dokumentace, ADR a historie změn zůstaly zachovány ve sbalitelných vývojářských sekcích. | `README.md` | Zpřehlednění úvodní stránky repozitáře pro běžné uživatele při zachování Jediného zdroje pravdy (`AGENTS.md`). |
 | 2026-12-05 | Verze **`0.1.1`**: přidáno pravidlo verzování `X.Y.Z` do `AGENTS.md`, projekt definován pod licencí **GNU GPLv3 (`GPL-3.0-only`)** (`LICENSE` + manifesty), opraven název Linux balíčku z `rsv-preader` na čisté `rsvpreader` (`tauri.linux.conf.json` + vlastní `.desktop.hbs` šablona s plynulou migrací přes `obsoletes`/`replaces`), přidán skript `scripts/build-linux-repos.sh` a CI job `publish-linux-repos` publikující vlastní **DNF, APT, Pacman a Zypper** repozitáře na GitHub Pages, rozšířen Android CI build o podepsaný **`.aab` (Android App Bundle)** pro budoucí Google Play Store a doplněny kopírovatelné instalační příkazy do `README.md` i GitHub Release poznámek. | `AGENTS.md`, `LICENSE`, `package.json`, `package-lock.json`, `src/services/backend.ts`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, `src-tauri/src/lib.rs`, `src-tauri/tauri.conf.json`, `src-tauri/tauri.linux.conf.json`, `src-tauri/linux/rsvpreader.desktop.hbs`, `scripts/build-linux-repos.sh`, `.github/workflows/release.yml`, `README.md` | Zavedení verzování, GPLv3 licence, vlastních Linux repozitářů a přípravy na Google Play Store (ADR-009, ADR-010). |
 | 2026-12-05 | Hotfix `rpmsign` makra `%__gpg_sign_cmd` v `scripts/build-linux-repos.sh`: odstraněno zdvojené `gpg` za `%{__gpg}` a srovnáno pořadí GPG přepínačů (ponecháno u verze `0.1.1` dle pokynu uživatele). | `scripts/build-linux-repos.sh`, `README.md` | Oprava pádu podepisování `.rpm` v jobu `publish-linux-repos`. |
+| 2026-12-05 | Verze **`0.2.0`**: přidána podpora 8 nových read-only formátů (**`.txt`, `.md`, `.fb2`, `.fb2.zip`, `.docx`, `.odt`, `.html`, `.htm`**) v novém modulu `src-tauri/src/documents.rs` (přidány `pulldown-cmark` a `encoding_rs`), napojeno na Desktop FS (`library.rs`) i Android SAF (`android_library.rs`), doplněn formátový štítek na kartách knihovny (`LibraryView.tsx`, `theme.css`), rozšířeny file pickery, EN/CZ překlady i Linux `.desktop` MIME typy a přidány unit testy pro každý formát vč. XSS a Zip Slip ochrany. | `package.json`, `package-lock.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, `src-tauri/tauri.conf.json`, `src-tauri/linux/rsvpreader.desktop.hbs`, `src-tauri/src/{documents,epub,lib,library,android_library}.rs`, `src/services/backend.ts`, `src/components/LibraryView.tsx`, `src/styles/theme.css`, `src/i18n/{en,cs}.ts`, `scripts/install-linux-desktop-entry.sh`, `README.md` | Schválená funkční expanze na více dokumentových formátů a povýšení minor verze na `0.2.0` (ADR-011). |
 
 </details>
 

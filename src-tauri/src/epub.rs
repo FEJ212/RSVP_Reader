@@ -443,7 +443,7 @@ pub fn parse_epub_metadata_from_reader<R: Read + Seek>(
     })
 }
 
-fn check_zip_bomb_headers(uncompressed: u64, compressed: u64, name: &str) -> AppResult<()> {
+pub(crate) fn check_zip_bomb_headers(uncompressed: u64, compressed: u64, name: &str) -> AppResult<()> {
     if uncompressed > MAX_SINGLE_ENTRY_BYTES {
         return Err(AppError::SecurityViolation(format!(
             "ZIP entry '{name}' declares {uncompressed} bytes, exceeding limit"
@@ -460,7 +460,7 @@ fn check_zip_bomb_headers(uncompressed: u64, compressed: u64, name: &str) -> App
     Ok(())
 }
 
-fn read_entry_bounded<R: Read + Seek>(
+pub(crate) fn read_entry_bounded<R: Read + Seek>(
     archive: &mut ZipArchive<R>,
     entry_map: &HashMap<String, usize>,
     safe_path: &str,
@@ -681,7 +681,7 @@ fn extract_cover_image<R: Read + Seek>(
     normalize_cover_image(&raw_bytes, 480, 720).ok()
 }
 
-fn local_name(full: &[u8]) -> &[u8] {
+pub(crate) fn local_name(full: &[u8]) -> &[u8] {
     match full.iter().rposition(|&b| b == b':') {
         Some(pos) => &full[pos + 1..],
         None => full,

@@ -9,10 +9,11 @@ use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use tauri_plugin_android_fs::{AndroidFsExt, Entry, FsUri};
 
-use crate::epub::{
-    compute_reader_sha256, cover_bytes_to_data_url, load_epub_chapter_from_reader,
-    parse_epub_metadata_from_reader, parse_epub_structure_from_reader, LoadedChapter,
+use crate::documents::{
+    is_supported_file_name, load_document_chapter_from_reader,
+    parse_document_metadata_from_reader, parse_document_structure_from_reader,
 };
+use crate::epub::{compute_reader_sha256, cover_bytes_to_data_url, LoadedChapter};
 use crate::error::{AppError, AppResult};
 use crate::library::{BookStructureView, LibraryBookView, LibraryOverview};
 use crate::state::{
@@ -81,7 +82,7 @@ pub fn pick_and_set_library_directory(
         .get_name(&dir_uri)
         .ok()
         .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| "Selected EPUB folder".to_string());
+        .unwrap_or_else(|| "Selected library folder".to_string());
 
     let mut cfg = load_android_config(config_dir)?;
     cfg.library_dir_uri = Some(dir_uri);
@@ -98,7 +99,21 @@ pub fn pick_and_add_epub_file(
     let api = app.android_fs();
     let picked = api
         .picker()
-        .pick_file(None, &["application/epub+zip", "*/*"], true)
+        .pick_file(
+            None,
+            &[
+                "application/epub+zip",
+                "text/plain",
+                "text/markdown",
+                "text/html",
+                "application/x-fictionbook+xml",
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                "application/vnd.oasis.opendocument.text",
+                "application/zip",
+                "*/*",
+            ],
+            true,
+        )
         .map_err(|e| AppError::Io(std::io::Error::other(e.to_string())))?;
 
     let Some(file_uri) = picked else {
@@ -109,17 +124,17 @@ pub fn pick_and_add_epub_file(
     let name = api
         .get_name(&file_uri)
         .unwrap_or_else(|_| "book.epub".to_string());
-    if !name.to_ascii_lowercase().ends_with(".epub") {
+    if !is_supported_file_name(&name) {
         return Err(AppError::InvalidEpub(
-            "Selected file does not have .epub extension".to_string(),
+            "Unsupported file format. Supported: .epub, .txt, .md, .fb2, .fb2.zip, .docx, .odt, .html, .htm".to_string(),
         ));
     }
 
-    // Validate EPUB safely before registering
+    // Validate document safely before registering
     let file = api
         .open_file_readable(&file_uri)
         .map_err(|e| AppError::Io(std::io::Error::other(e.to_string())))?;
-    let _ = parse_epub_metadata_from_reader(file, fallback_title(&name))?;
+    let _ = parse_document_metadata_from_reader(file, &name)?;
 
     let mut cfg = load_android_config(config_dir)?;
     if !cfg
@@ -222,7 +237,7 @@ pub fn scan_library(app: &tauri::AppHandle, config_dir: &Path) -> AppResult<Libr
                 skipped_files.push(format!("{rel_path}: {err}"));
                 continue;
             }
-            match parse_epub_metadata_from_reader(file, fallback_title(&rel_path)) {
+            match parse_document_metadata_from_reader(file, &rel_path) {
                 Ok(parsed) => {
                     if let Some(cover_bytes) = parsed.cover_webp_bytes {
                         let _ = save_cached_epub_cover(config_dir, &sha256, &cover_bytes);
@@ -301,12 +316,18 @@ pub fn get_book_structure(
         .map_err(|e| AppError::Io(std::io::Error::other(e.to_string())))?;
 
     let mut state = load_library_state(config_dir)?;
-    let fallback = state
+    let (file_name, fallback) = state
         .books
         .get(sha256)
-        .map(|b| b.epub_title.clone())
-        .unwrap_or_else(|| "Book".to_string());
-    let parsed = parse_epub_structure_from_reader(file, fallback)?;
+        .map(|b| (b.last_known_relative_path.clone(), b.epub_title.clone()))
+        .unwrap_or_else(|| {
+            let n = app
+                .android_fs()
+                .get_name(&uri)
+                .unwrap_or_else(|_| "book.epub".to_string());
+            (n, "Book".to_string())
+        });
+    let parsed = parse_document_structure_from_reader(file, &file_name, fallback)?;
 
     let now = Utc::now().to_rfc3339();
     let (title, author) = if let Some(entry) = state.books.get_mut(sha256) {
@@ -358,7 +379,13 @@ pub fn get_book_chapter(
         .open_file_readable(uri)
         .map_err(|e| AppError::Io(std::io::Error::other(e.to_string())))?;
 
-    load_epub_chapter_from_reader(file, spine_index)
+    let file_name = load_library_state(config_dir)
+        .ok()
+        .and_then(|s| s.books.get(sha256).map(|b| b.last_known_relative_path.clone()))
+        .or_else(|| app.android_fs().get_name(uri).ok())
+        .unwrap_or_else(|| "book.epub".to_string());
+
+    load_document_chapter_from_reader(file, &file_name, spine_index)
 }
 
 pub fn update_book_metadata(
@@ -602,7 +629,7 @@ fn collect_epubs_recursive(
                 collect_epubs_recursive(app, &uri, &next_prefix, depth + 1, out, skipped);
             }
             Entry::File { uri, name, .. } => {
-                if name.to_ascii_lowercase().ends_with(".epub") {
+                if is_supported_file_name(&name) {
                     let rel = if prefix.is_empty() {
                         name
                     } else {
@@ -689,12 +716,4 @@ fn sort_books(books: &mut [LibraryBookView]) {
             .then_with(|| b.last_opened_at.cmp(&a.last_opened_at))
             .then_with(|| a.title.to_lowercase().cmp(&b.title.to_lowercase()))
     });
-}
-
-fn fallback_title(name: &str) -> String {
-    Path::new(name)
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .filter(|s| !s.trim().is_empty())
-        .unwrap_or_else(|| "Untitled Book".to_string())
 }

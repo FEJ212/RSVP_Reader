@@ -1,5 +1,6 @@
 #[cfg(target_os = "android")]
 pub mod android_library;
+pub mod documents;
 pub mod epub;
 pub mod error;
 pub mod library;
