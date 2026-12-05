@@ -6,12 +6,15 @@
 
 <p align="center">
   <strong>Offline čtečka EPUB knih s integrovaným režimem rychločtení (RSVP)</strong><br>
-  Pro Windows, Linux a Android · 100 % offline · bez účtu a telemetrie · čeština i angličtina
+  Pro Windows, Linux a Android · 100 % offline · bez účtu a telemetrie · čeština i angličtina · licence GNU GPLv3
 </p>
 
 <p align="center">
   <a href="https://github.com/FEJ212/RSVP_Reader/releases/latest">
     <img src="https://img.shields.io/badge/St%C3%A1hnout%20nejnov%C4%9Bj%C5%A1%C3%AD%20verzi-GitHub%20Releases-c83e2b?style=for-the-badge" alt="Stáhnout nejnovější verzi">
+  </a>
+  <a href="LICENSE">
+    <img src="https://img.shields.io/badge/Licence-GPLv3-2b6cb0?style=for-the-badge" alt="Licence GNU GPLv3">
   </a>
 </p>
 
@@ -21,14 +24,41 @@
 
 > **Rychlý odkaz:** ➡️ **[Otevřít GitHub Releases (nejnovější verze ke stažení)](https://github.com/FEJ212/RSVP_Reader/releases/latest)**
 
-Vyber si balíček podle svého zařízení:
+### Linux přes terminál (s automatickými aktualizacemi)
+
+Stačí jednou přidat repozitář a nainstalovat — další verze se pak aktualizují automaticky běžným systémovým updatem (`dnf upgrade`, `apt upgrade`, `pacman -Syu`, `zypper up`):
+
+#### Fedora / RHEL / Rocky / Alma / Nobara (`dnf`)
+```bash
+sudo curl -fsSL https://fej212.github.io/RSVP_Reader/rpm/rsvpreader.repo -o /etc/yum.repos.d/rsvpreader.repo
+sudo dnf install -y rsvpreader
+```
+
+#### Ubuntu / Debian / Linux Mint / Pop!_OS (`apt`)
+```bash
+(KEY=$(curl -fsSL https://fej212.github.io/RSVP_Reader/gpg.key 2>/dev/null) && printf '%s\n' "$KEY" | sudo gpg --yes --dearmor -o /usr/share/keyrings/rsvpreader.gpg || true) && sudo curl -fsSL https://fej212.github.io/RSVP_Reader/apt/rsvpreader.list -o /etc/apt/sources.list.d/rsvpreader.list
+sudo apt update && sudo apt install -y rsvpreader
+```
+
+#### Arch Linux / Manjaro / EndeavourOS / CachyOS (`pacman`)
+```bash
+printf '\n[rsvpreader]\nSigLevel = Optional TrustAll\nServer = https://fej212.github.io/RSVP_Reader/arch/$arch\n' | sudo tee -a /etc/pacman.conf >/dev/null
+sudo pacman -Sy rsvpreader
+```
+
+#### openSUSE (`zypper`)
+```bash
+sudo zypper ar -f https://fej212.github.io/RSVP_Reader/rpm rsvpreader
+sudo zypper in -y rsvpreader
+```
+
+### Přímé instalátory (Windows, Android, univerzální Linux)
 
 | Platforma | Soubor v Releases | Jak nainstalovat / spustit |
 |---|---|---|
-| **Windows** | `RSVPreader_*_x64-setup.exe` *(nebo `.msi`)* | Stáhni `.exe` instalátor a spusť ho. *(Pokud Windows SmartScreen zobrazí varování u nové aplikace, klikni na **Další informace → Přesto spustit**.)* |
-| **Linux (univerzální)** | `RSVPreader_*_amd64.AppImage` | Povol spuštění (`chmod +x RSVPreader_*.AppImage`) a spusť dvojklikem. |
-| **Linux (Fedora / RHEL)** | `RSVPreader-*.x86_64.rpm` | `sudo dnf install ./RSVPreader-*.x86_64.rpm` *(rovnou přidá ikonu i položku v menu)* |
-| **Linux (Ubuntu / Debian)** | `RSVPreader_*_amd64.deb` | `sudo apt install ./RSVPreader_*.deb` |
+| **Windows** | `RSVPreader_*_x64_en-US.msi` *(doporučeno)* nebo `*_x64-setup.exe` | Stáhni `.msi` instalátor a spusť ho. *(Pokud Windows SmartScreen zobrazí varování u nové nepodepsané aplikace, klikni na **Další informace → Přesto spustit**.)* |
+| **Linux (univerzální)** | `rsvpreader_*_amd64.AppImage` | Povol spuštění (`chmod +x rsvpreader_*.AppImage`) a spusť dvojklikem. |
+| **Linux (ruční `.rpm` / `.deb`)** | `rsvpreader-*.x86_64.rpm` / `rsvpreader_*_amd64.deb` | `sudo dnf install ./rsvpreader-*.x86_64.rpm` nebo `sudo apt install ./rsvpreader_*.deb` |
 | **Android** | `RSVPreader_*_arm64.apk` | Stáhni `.apk` do telefonu a otevři ho pro instalaci. *(Při první instalaci mimo Google Play povol instalaci z neznámých zdrojů / potvrď kontrolu Play Protect.)* |
 
 *Tip pro Linux `.AppImage` na KDE/GNOME Wayland:* pokud chceš mít ikonu aplikace i v menu, na liště a v Alt+Tab bez instalace `.rpm`/`.deb`, můžeš z repozitáře spustit `./scripts/install-linux-desktop-entry.sh`.
@@ -151,7 +181,7 @@ Lokální nastavení specifická pro zařízení (cesta/URI k připojenému adre
 </details>
 
 <details>
-<summary><strong>3. Architektonická rozhodnutí (ADR-001 až ADR-008)</strong></summary>
+<summary><strong>3. Architektonická rozhodnutí (ADR-001 až ADR-010)</strong></summary>
 
 | ID | Téma | Stav | Rozhodnutí |
 |---|---|---|---|
@@ -162,7 +192,9 @@ Lokální nastavení specifická pro zařízení (cesta/URI k připojenému adre
 | **ADR-005** | Jazyk uživatelského rozhraní (i18n) | **Schváleno** | Plná i18n architektura připravená na více jazyků. Výchozí jazyk **angličtina (`en`)**, s možností přepnout na **češtinu (`cs`)** v nastavení. |
 | **ADR-006** | Identifikace knih | **Schváleno** | Identifikace knih podle obsahového hashe **SHA-256** (odolnost proti přejmenování a přesunu souboru). |
 | **ADR-007** | Uživatelská editace metadat a obálek | **Schváleno** | Neinvazivní override metadat (název, autor) a vlastního obrázku přebalu uložený v `.rsvpreader/` bez modifikace zdrojového `.epub`. |
-| **ADR-008** | Vývojové a buildovací prostředí | **Schváleno** | Vývoj (React/Vite + Rust testy/checky) i lokální sestavování nativních balíčků pro **Linux** (`.AppImage`, `.rpm`, binárka) a **Android** (`.apk` podepsané stálým lokálním keystorem mimo Git v `~/.config/rsvpreader-signing/`) běží izolovaně přes **Docker Compose** (bez instalace Node/Rust/Android SDK na host PC). Multiplatformní produkční sestavení pro **Windows** (`.exe` NSIS + `.msi`), Linux a Android i publikace do **GitHub Releases** zajišťuje **GitHub Actions** (`.github/workflows/release.yml`, spouštěné tagem `v*` nebo ručně). Google Play Store pro Android je plánován do budoucna po delším testování. |
+| **ADR-008** | Vývojové a buildovací prostředí | **Schváleno** | Vývoj (React/Vite + Rust testy/checky) i lokální sestavování nativních balíčků pro **Linux** (`.AppImage`, `.rpm`, binárka) a **Android** (`.apk` podepsané stálým lokálním keystorem mimo Git v `~/.config/rsvpreader-signing/`) běží izolovaně přes **Docker Compose** (bez instalace Node/Rust/Android SDK na host PC). Multiplatformní produkční sestavení pro **Windows** (`.exe` NSIS + `.msi`), Linux a Android i publikace do **GitHub Releases** zajišťuje **GitHub Actions** (`.github/workflows/release.yml`, spouštěné tagem `v*` nebo ručně). |
+| **ADR-009** | Licence a verzování projektu | **Schváleno** | Projekt je licencován pod **GNU GPLv3 (`GPL-3.0-only`)** (`LICENSE`). Verzování se řídí formátem `X.Y.Z` (`Z` +1 po každé úpravě, `Y` návrh + schválení uživatele, `X` pouze z iniciativy uživatele). |
+| **ADR-010** | Distribuce Linux repozitářů a Android Play Store standard | **Schváleno** | **Linux**: vlastní balíčkovací repozitáře pro **DNF (Fedora/RHEL)**, **APT (Ubuntu/Debian/Mint)**, **Pacman (Arch/Manjaro)** a **Zypper (openSUSE)** publikované automaticky z CI na **GitHub Pages** (`https://fej212.github.io/RSVP_Reader/`) s volitelným GPG podpisem (`LINUX_REPO_GPG_PRIVATE_KEY`) a čistým názvem balíčku `rsvpreader` (`src-tauri/tauri.linux.conf.json`). **Android**: industry-standard **Upload Keystore** (uložený bezpečně lokálně + v GitHub Secrets) pro podepisování `.apk` (GitHub Releases) i **`.aab` (Android App Bundle)** pro budoucí **Google Play App Signing** na Google Play Store. |
 
 </details>
 
@@ -203,11 +235,12 @@ docker compose --profile android run --rm android bash -c "cd /app && npx tauri 
 6. **Fáze 5** – Android SAF integrace, lokální buildy (Linux `.AppImage`/`.rpm`, Android `.apk`) a GitHub Actions CI/CD pro Windows, Linux a Android Releases.
 
 ### Aktuální stav a další kroky
-- **Stav**: Vydán první multiplatformní release **[`v0.1.0`](https://github.com/FEJ212/RSVP_Reader/releases/tag/v0.1.0)** obsahující balíčky pro **Windows** (`.exe`, `.msi`), **Linux** (`.AppImage`, `.rpm`, `.deb`) i **Android** (`.apk`).
+- **Aktuální verze**: **`0.1.1`** (licence **GNU GPLv3**).
+- **Stav**: Připravena verze `0.1.1` s pravidlem verzování `X.Y.Z`, licencí GPLv3, opraveným názvem Linux balíčku (`rsvpreader` namísto `rsv-preader`), automatickou publikací Linux repozitářů (**DNF, APT, Pacman, Zypper**) na GitHub Pages a sestavováním podepsaného Android **`.aab`** pro Google Play Store vedle `.apk`.
 - **Další kroky**:
-  1. Dlouhodobější testování na Windows, Linuxu a Androidu a případné doladění zpětné vazby.
-  2. (Volitelně) Nastavení GitHub Secrets pro stálý Android keystore i v CI buildech.
-  3. Do budoucna zvážit publikaci Android verze na Google Play Store (pro odstranění úvodní Play Protect obrazovky).
+  1. Na GitHubu jednorázově zapnout **Settings → Pages → Source: GitHub Actions** a doplnit Secrets pro trvalý Android Upload Keystore (`ANDROID_KEYSTORE_*`) a GPG klíč Linux repozitářů (`LINUX_REPO_GPG_PRIVATE_KEY`).
+  2. Commitnout, pushnout a otagovat `v0.1.1` — tím se automaticky zveřejní DNF/APT/Pacman/Zypper repozitáře i nový release.
+  3. Do budoucna nahrát podepsané `.aab` na Google Play Console (Play App Signing) a zvážit přidání dalších čistě textových read-only formátů (`.txt`, `.md`, `.fb2`, `.docx`/`.odt`).
 
 </details>
 
@@ -235,5 +268,12 @@ docker compose --profile android run --rm android bash -c "cd /app && npx tauri 
 | 2026-12-05 | Oprava GitHub Actions checkoutu pro SHA-256 repozitář: nahrazen `actions/checkout@v4` (který nepodporuje 64znakové SHA-256 commity) nativním `git init --object-format=sha256` + `git fetch origin "+${GITHUB_REF}"` a `GIT_DEFAULT_HASH: sha256`. | `.github/workflows/release.yml`, `README.md` | Oprava chyby `couldn't find remote ref` při prvním běhu release tagu `v0.1.0` na SHA-256 GitHub repozitáři. |
 | 2026-12-05 | Oprava Windows a Android CI jobů v GitHub Actions: na Windows nahrazen `npm ci` (linuxový `package-lock.json` bez Windows nativních modulů) čistým `npm install`; na Androidu odstraněn `android-actions/setup-android@v3` a použit předinstalovaný `sdkmanager` z runneru `ubuntu-latest`; povýšeno `setup-node@v5` a `setup-java@v5`. | `.github/workflows/release.yml`, `README.md` | Oprava pádu Windows (`vitest`/Rollup optional deps) a Android (`setup-android@v3`) jobu v běhu `v0.1.0`. |
 | 2026-12-05 | Přepsána horní část `README.md` do přehledné uživatelské podoby s výrazným rychlým odkazem na GitHub Releases (`releases/latest`), tabulkou instalátorů pro Windows/Linux/Android, přehledem funkcí a ovládáním; kompletní technická dokumentace, ADR a historie změn zůstaly zachovány ve sbalitelných vývojářských sekcích. | `README.md` | Zpřehlednění úvodní stránky repozitáře pro běžné uživatele při zachování Jediného zdroje pravdy (`AGENTS.md`). |
+| 2026-12-05 | Verze **`0.1.1`**: přidáno pravidlo verzování `X.Y.Z` do `AGENTS.md`, projekt definován pod licencí **GNU GPLv3 (`GPL-3.0-only`)** (`LICENSE` + manifesty), opraven název Linux balíčku z `rsv-preader` na čisté `rsvpreader` (`tauri.linux.conf.json` + vlastní `.desktop.hbs` šablona s plynulou migrací přes `obsoletes`/`replaces`), přidán skript `scripts/build-linux-repos.sh` a CI job `publish-linux-repos` publikující vlastní **DNF, APT, Pacman a Zypper** repozitáře na GitHub Pages, rozšířen Android CI build o podepsaný **`.aab` (Android App Bundle)** pro budoucí Google Play Store a doplněny kopírovatelné instalační příkazy do `README.md` i GitHub Release poznámek. | `AGENTS.md`, `LICENSE`, `package.json`, `package-lock.json`, `src/services/backend.ts`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, `src-tauri/src/lib.rs`, `src-tauri/tauri.conf.json`, `src-tauri/tauri.linux.conf.json`, `src-tauri/linux/rsvpreader.desktop.hbs`, `scripts/build-linux-repos.sh`, `.github/workflows/release.yml`, `README.md` | Zavedení verzování, GPLv3 licence, vlastních Linux repozitářů a přípravy na Google Play Store (ADR-009, ADR-010). |
 
 </details>
+
+---
+
+## Licence
+
+Tento projekt je šířen pod licencí **GNU General Public License v3.0 (`GPL-3.0-only`)** — podrobnosti viz soubor [LICENSE](LICENSE).

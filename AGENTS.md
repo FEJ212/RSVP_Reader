@@ -21,3 +21,9 @@ Tento dokument stanovuje závazná pravidla pro asistenta AI (Antigravity) při 
 - **Kde se změny zaznamenávají**:
   - Průběžná historie změn a aktuální stav se udržují v `README.md` (sekce *Historie změn a protokol rozhodnutí*, v souladu s pravidlem Jediného zdroje pravdy; zápis vždy se souhlasem uživatele).
   - Zároveň asistent na konci každé úpravy vypíše toto přehledné shrnutí přímo v odpovědi.
+
+## 4. Pravidla verzování (`X.Y.Z`)
+- **Povinná aktualizace verze po každé změně**: Po každé úpravě projektu (před každým novým commitem/vydáním) musí být aktualizováno číslo verze ve formátu `X.Y.Z` napříč všemi verzovanými manifesty projektu (`package.json`, `package-lock.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, `src-tauri/tauri.conf.json`, případně fallback `src/services/backend.ts`).
+- **Z (`patch`)**: Zvyšuje se o `+1` automaticky po každé provedené úpravě.
+- **Y (`minor`)**: Navrhuje se zvýšit při větších funkčních či architektonických změnách (s vynulováním `Z` na `0`), ale asistent musí navýšení `Y` **vždy nejprve navrhnout a získat explicitní souhlas uživatele**.
+- **X (`major`)**: Změnu hlavní verze `X` smí **iniciovat výhradně uživatel**; asistent ji nikdy sám nemění ani bez podnětu nespouští.

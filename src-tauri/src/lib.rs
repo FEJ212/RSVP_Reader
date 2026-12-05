@@ -378,6 +378,7 @@ mod tests {
         let result = health_check();
         assert_eq!(result.status, "ok");
         assert_eq!(result.runtime, "tauri");
-        assert_eq!(result.app_version, "0.1.0");
+        assert_eq!(result.app_version, env!("CARGO_PKG_VERSION"));
+        assert!(!result.app_version.is_empty());
     }
 }

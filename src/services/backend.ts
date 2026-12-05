@@ -190,7 +190,7 @@ export async function checkBackendHealth(): Promise<HealthCheckResult> {
     return {
       status: "ok",
       runtime: "browser-mock",
-      appVersion: "0.1.0",
+      appVersion: "0.1.1",
     };
   }
   return invoke<HealthCheckResult>("health_check");

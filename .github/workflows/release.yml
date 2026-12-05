@@ -157,7 +157,7 @@ jobs:
           path: release-artifacts/linux/*
 
   build-android:
-    name: Android (arm64 .apk)
+    name: Android (arm64 .apk + Play Store .aab)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository (SHA-256)
@@ -218,10 +218,10 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
-      - name: Build Android release APK (arm64)
-        run: npx tauri android build --apk --target aarch64
+      - name: Build Android release APK + Play Store AAB (arm64)
+        run: npx tauri android build --apk --aab --target aarch64
 
-      - name: Align and sign APK
+      - name: Align and sign APK + sign Play Store AAB
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -230,13 +230,21 @@ jobs:
         run: |
           set -euo pipefail
           BUILD_TOOLS="${ANDROID_HOME}/build-tools/35.0.0"
-          UNSIGNED_APK="src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk"
+          UNSIGNED_APK="$(find src-tauri/gen/android/app/build/outputs/apk -type f -name '*-release-unsigned.apk' | head -n 1)"
+          UNSIGNED_AAB="$(find src-tauri/gen/android/app/build/outputs/bundle -type f -name '*.aab' | head -n 1)"
+          if [[ -z "${UNSIGNED_APK}" || -z "${UNSIGNED_AAB}" ]]; then
+            echo "Error: missing unsigned APK (${UNSIGNED_APK}) or AAB (${UNSIGNED_AAB})" >&2
+            exit 1
+          fi
+
           VERSION="$(node -p "require('./src-tauri/tauri.conf.json').version")"
-          mkdir -p release-artifacts/android
+          mkdir -p release-artifacts/android-apk release-artifacts/android-aab
           ALIGNED_APK="/tmp/rsvpreader-aligned.apk"
-          OUT_APK="release-artifacts/android/RSVPreader_${VERSION}_arm64.apk"
+          OUT_APK="release-artifacts/android-apk/RSVPreader_${VERSION}_arm64.apk"
+          OUT_AAB="release-artifacts/android-aab/RSVPreader_${VERSION}_arm64.aab"
 
           "${BUILD_TOOLS}/zipalign" -f -p 4 "${UNSIGNED_APK}" "${ALIGNED_APK}"
+          cp "${UNSIGNED_AAB}" "${OUT_AAB}"
 
           if [[ -n "${ANDROID_KEYSTORE_BASE64}" && -n "${ANDROID_KEYSTORE_PASSWORD}" && -n "${ANDROID_KEY_ALIAS}" ]]; then
             echo "${ANDROID_KEYSTORE_BASE64}" | base64 -d > /tmp/release.keystore
@@ -248,9 +256,14 @@ jobs:
               --key-pass "env:EFFECTIVE_KEY_PASSWORD" \
               --out "${OUT_APK}" \
               "${ALIGNED_APK}"
+            jarsigner -sigalg SHA256withRSA -digestalg SHA-256 \
+              -keystore /tmp/release.keystore \
+              -storepass:env ANDROID_KEYSTORE_PASSWORD \
+              -keypass:env EFFECTIVE_KEY_PASSWORD \
+              "${OUT_AAB}" "${ANDROID_KEY_ALIAS}"
             rm -f /tmp/release.keystore
           else
-            echo "::warning::ANDROID_KEYSTORE_BASE64 secret not set — signing with ephemeral CI keystore."
+            echo "::warning::ANDROID_KEYSTORE_BASE64 secret not set — signing with ephemeral CI keystore (cannot upgrade existing installs or upload to Play Store)."
             keytool -genkeypair -v -keystore /tmp/ci-temp.keystore -alias rsvpreader \
               -keyalg RSA -keysize 2048 -validity 365 \
               -storepass rsvpreader-ci -keypass rsvpreader-ci \
@@ -262,17 +275,97 @@ jobs:
               --key-pass pass:rsvpreader-ci \
               --out "${OUT_APK}" \
               "${ALIGNED_APK}"
+            jarsigner -sigalg SHA256withRSA -digestalg SHA-256 \
+              -keystore /tmp/ci-temp.keystore \
+              -storepass rsvpreader-ci \
+              -keypass rsvpreader-ci \
+              "${OUT_AAB}" rsvpreader
             rm -f /tmp/ci-temp.keystore
           fi
 
           rm -f "${OUT_APK}.idsig" "${ALIGNED_APK}"
           "${BUILD_TOOLS}/apksigner" verify --print-certs "${OUT_APK}"
+          jarsigner -verify "${OUT_AAB}"
 
-      - name: Upload Android artifact
+      - name: Upload Android APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: android-apk
-          path: release-artifacts/android/*.apk
+          path: release-artifacts/android-apk/*.apk
+
+      - name: Upload Android Play Store AAB artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-play-store-aab
+          path: release-artifacts/android-aab/*.aab
+
+  publish-linux-repos:
+    name: Publish Linux Repositories (DNF, APT, Pacman -> GitHub Pages)
+    needs:
+      - build-linux
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout repository (SHA-256)
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          git init --object-format=sha256
+          git remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
+          AUTH="$(printf 'x-access-token:%s' "${GITHUB_TOKEN}" | base64 | tr -d '\r\n')"
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic ${AUTH}" \
+            fetch --no-tags --depth 1 origin "+${GITHUB_REF}"
+          git checkout --detach FETCH_HEAD
+
+      - name: Download Linux packages
+        uses: actions/download-artifact@v4
+        with:
+          name: linux-packages
+          path: linux-artifacts
+
+      - name: Install repository metadata tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            createrepo-c \
+            rpm \
+            dpkg-dev \
+            apt-utils \
+            gnupg
+
+      - name: Build DNF, APT, and Pacman repositories
+        env:
+          LINUX_REPO_GPG_PRIVATE_KEY: ${{ secrets.LINUX_REPO_GPG_PRIVATE_KEY }}
+          LINUX_REPO_GPG_PASSPHRASE: ${{ secrets.LINUX_REPO_GPG_PASSPHRASE }}
+        run: |
+          set -euo pipefail
+          VERSION="$(python3 -c "import json; print(json.load(open('src-tauri/tauri.conf.json'))['version'])")"
+          export VERSION
+          export ARTIFACTS_DIR="linux-artifacts"
+          export OUT_DIR="pages"
+          export REPO_BASE_URL="https://fej212.github.io/RSVP_Reader"
+          export LICENSE_FILE="LICENSE"
+          bash scripts/build-linux-repos.sh
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: pages
+
+      - name: Deploy Linux repositories to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
 
   publish-release:
     name: Publish GitHub Release
@@ -285,14 +378,66 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Download all build artifacts
+      - name: Download Windows artifacts
         uses: actions/download-artifact@v4
         with:
+          name: windows-installers
           path: release-assets
-          merge-multiple: true
+
+      - name: Download Linux artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: linux-packages
+          path: release-assets
+
+      - name: Download Android APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: android-apk
+          path: release-assets
+
+      - name: Prepare release install notes
+        run: |
+          cat > release-notes.md <<'EOF'
+          ## Rychlá instalace na Linuxu (automatické aktualizace)
+
+          ### Fedora / RHEL / Rocky / Alma / Nobara (`dnf`)
+          ```bash
+          sudo curl -fsSL https://fej212.github.io/RSVP_Reader/rpm/rsvpreader.repo -o /etc/yum.repos.d/rsvpreader.repo
+          sudo dnf install -y rsvpreader
+          ```
+
+          ### Ubuntu / Debian / Linux Mint / Pop!_OS (`apt`)
+          ```bash
+          (KEY=$(curl -fsSL https://fej212.github.io/RSVP_Reader/gpg.key 2>/dev/null) && printf '%s\n' "$KEY" | sudo gpg --yes --dearmor -o /usr/share/keyrings/rsvpreader.gpg || true) && sudo curl -fsSL https://fej212.github.io/RSVP_Reader/apt/rsvpreader.list -o /etc/apt/sources.list.d/rsvpreader.list
+          sudo apt update && sudo apt install -y rsvpreader
+          ```
+
+          ### Arch Linux / Manjaro / EndeavourOS / CachyOS (`pacman`)
+          ```bash
+          printf '\n[rsvpreader]\nSigLevel = Optional TrustAll\nServer = https://fej212.github.io/RSVP_Reader/arch/$arch\n' | sudo tee -a /etc/pacman.conf >/dev/null
+          sudo pacman -Sy rsvpreader
+          ```
+
+          ### openSUSE (`zypper`)
+          ```bash
+          sudo zypper ar -f https://fej212.github.io/RSVP_Reader/rpm rsvpreader
+          sudo zypper in -y rsvpreader
+          ```
+
+          ---
+
+          ### Přímé instalátory (Windows / Android / AppImage)
+          - **Windows**: `RSVPreader_*_x64_en-US.msi` *(doporučeno — méně falešných blokací v Defenderu)* nebo `RSVPreader_*_x64-setup.exe`
+          - **Android**: `RSVPreader_*_arm64.apk` *(podepsaný Play Store `.aab` je uložen jako artifact běhu GitHub Actions)*
+          - **Linux univerzální**: `rsvpreader_*_amd64.AppImage`
+
+          Licence: **GNU GPLv3 (`GPL-3.0-only`)**.
+          EOF
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          body_path: release-notes.md
           generate_release_notes: true
           files: release-assets/*
