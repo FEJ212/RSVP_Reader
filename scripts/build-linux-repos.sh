@@ -210,7 +210,7 @@ fi
 rm -rf "${ARCH_WORK}"
 
 # --- 4. Landing page (GitHub Pages index.html) --------------------------------
-cat > "${OUT_DIR}/index.html" <<EOF
+cat > "${OUT_DIR}/index.html" <<'EOF'
 <!doctype html>
 <html lang="en">
 <head>
@@ -228,26 +228,30 @@ cat > "${OUT_DIR}/index.html" <<EOF
 </head>
 <body>
   <h1>RSVPreader Linux Package Repositories</h1>
-  <p class="meta">Latest published version: <strong>v${VERSION}</strong> · License: GPL-3.0-only · <a href="https://github.com/FEJ212/RSVP_Reader/releases/latest">GitHub Releases</a></p>
+  <p class="meta">Latest published version: <strong>v__VERSION__</strong> · License: GPL-3.0-only · <a href="https://github.com/FEJ212/RSVP_Reader/releases/latest">GitHub Releases</a></p>
 
   <h2>Fedora / RHEL / Rocky / Alma / Nobara (DNF)</h2>
-  <pre><code>sudo curl -fsSL ${REPO_BASE_URL}/rpm/rsvpreader.repo -o /etc/yum.repos.d/rsvpreader.repo
+  <pre><code>sudo curl -fsSL __REPO_BASE_URL__/rpm/rsvpreader.repo -o /etc/yum.repos.d/rsvpreader.repo
 sudo dnf install -y rsvpreader</code></pre>
 
   <h2>Ubuntu / Debian / Linux Mint / Pop!_OS (APT)</h2>
-  <pre><code>(KEY=$(curl -fsSL ${REPO_BASE_URL}/gpg.key 2&gt;/dev/null) &amp;&amp; printf '%s\n' "$KEY" | sudo gpg --yes --dearmor -o /usr/share/keyrings/rsvpreader.gpg || true) &amp;&amp; sudo curl -fsSL ${REPO_BASE_URL}/apt/rsvpreader.list -o /etc/apt/sources.list.d/rsvpreader.list
+  <pre><code>(KEY=$(curl -fsSL __REPO_BASE_URL__/gpg.key 2&gt;/dev/null) &amp;&amp; printf '%s\n' "$KEY" | sudo gpg --yes --dearmor -o /usr/share/keyrings/rsvpreader.gpg || true) &amp;&amp; sudo curl -fsSL __REPO_BASE_URL__/apt/rsvpreader.list -o /etc/apt/sources.list.d/rsvpreader.list
 sudo apt update &amp;&amp; sudo apt install -y rsvpreader</code></pre>
 
   <h2>Arch Linux / Manjaro / EndeavourOS / CachyOS (Pacman)</h2>
-  <pre><code>printf '\n[rsvpreader]\nSigLevel = Optional TrustAll\nServer = ${REPO_BASE_URL}/arch/\$arch\n' | sudo tee -a /etc/pacman.conf &gt;/dev/null
+  <pre><code>printf '\n[rsvpreader]\nSigLevel = Optional TrustAll\nServer = __REPO_BASE_URL__/arch/$arch\n' | sudo tee -a /etc/pacman.conf &gt;/dev/null
 sudo pacman -Sy rsvpreader</code></pre>
 
   <h2>openSUSE (Zypper)</h2>
-  <pre><code>sudo zypper ar -f ${REPO_BASE_URL}/rpm rsvpreader
+  <pre><code>sudo zypper ar -f __REPO_BASE_URL__/rpm rsvpreader
 sudo zypper in -y rsvpreader</code></pre>
 </body>
 </html>
 EOF
+sed -i \
+  -e "s|__VERSION__|${VERSION}|g" \
+  -e "s|__REPO_BASE_URL__|${REPO_BASE_URL}|g" \
+  "${OUT_DIR}/index.html"
 
 echo "Linux repositories built successfully in ${OUT_DIR}/"
 find "${OUT_DIR}" -maxdepth 3 -type f | sort

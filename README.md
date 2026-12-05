@@ -236,8 +236,8 @@ docker compose --profile android run --rm android bash -c "cd /app && npx tauri 
 6. **Fáze 5** – Android SAF integrace, lokální buildy (Linux `.AppImage`/`.rpm`, Android `.apk`) a GitHub Actions CI/CD pro Windows, Linux a Android Releases.
 
 ### Aktuální stav a další kroky
-- **Aktuální verze**: **`0.2.1`** (licence **GNU GPLv3**).
-- **Stav**: Vydána verze `0.2.1` s plnou podporou 9 formátů (`.epub`, `.txt`, `.md`, `.fb2`, `.fb2.zip`, `.docx`, `.odt`, `.html`, `.htm`) a opraveným GPG podepisováním `.rpm` na Ubuntu 24.04 (`rpmsign` ověřeno v kontejneru `ubuntu:24.04`).
+- **Aktuální verze**: **`0.2.2`** (licence **GNU GPLv3**).
+- **Stav**: Vydána verze `0.2.2` s plnou podporou 9 formátů (`.epub`, `.txt`, `.md`, `.fb2`, `.fb2.zip`, `.docx`, `.odt`, `.html`, `.htm`) a opraveným generováním `index.html` v `scripts/build-linux-repos.sh` (quoted heredoc `<<'EOF'`).
 - **Další kroky**:
   1. Otestovat instalaci/upgrade přes `sudo dnf install -y rsvpreader` / `sudo dnf upgrade` na Fedoře a aktualizaci podepsaného `.apk` na Androidu.
   2. Otestovat čtení a RSVP v nových formátech (`.txt`, `.md`, `.fb2`, `.fb2.zip`, `.docx`, `.odt`, `.html`).
@@ -273,6 +273,7 @@ docker compose --profile android run --rm android bash -c "cd /app && npx tauri 
 | 2026-12-05 | Hotfix `rpmsign` makra `%__gpg_sign_cmd` v `scripts/build-linux-repos.sh`: odstraněno zdvojené `gpg` za `%{__gpg}` a srovnáno pořadí GPG přepínačů (ponecháno u verze `0.1.1` dle pokynu uživatele). | `scripts/build-linux-repos.sh`, `README.md` | Oprava pádu podepisování `.rpm` v jobu `publish-linux-repos`. |
 | 2026-12-05 | Verze **`0.2.0`**: přidána podpora 8 nových read-only formátů (**`.txt`, `.md`, `.fb2`, `.fb2.zip`, `.docx`, `.odt`, `.html`, `.htm`**) v novém modulu `src-tauri/src/documents.rs` (přidány `pulldown-cmark` a `encoding_rs`), napojeno na Desktop FS (`library.rs`) i Android SAF (`android_library.rs`), doplněn formátový štítek na kartách knihovny (`LibraryView.tsx`, `theme.css`), rozšířeny file pickery, EN/CZ překlady i Linux `.desktop` MIME typy a přidány unit testy pro každý formát vč. XSS a Zip Slip ochrany. | `package.json`, `package-lock.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, `src-tauri/tauri.conf.json`, `src-tauri/linux/rsvpreader.desktop.hbs`, `src-tauri/src/{documents,epub,lib,library,android_library}.rs`, `src/services/backend.ts`, `src/components/LibraryView.tsx`, `src/styles/theme.css`, `src/i18n/{en,cs}.ts`, `scripts/install-linux-desktop-entry.sh`, `README.md` | Schválená funkční expanze na více dokumentových formátů a povýšení minor verze na `0.2.0` (ADR-011). |
 | 2026-12-05 | Verze **`0.2.1`**: oprava GPG podepisování `.rpm` balíčků v `scripts/build-linux-repos.sh` použitím oficiálních RPM 4.18+ maker `%__gpg /usr/bin/gpg`, `%_gpg_digest_algo sha256` a `%_gpg_sign_cmd_extra_args` namísto přepisování `%__gpg_sign_cmd` (ověřeno v kontejneru `ubuntu:24.04`). | `scripts/build-linux-repos.sh`, `package.json`, `package-lock.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, `src-tauri/tauri.conf.json`, `src/services/backend.ts`, `README.md` | Oprava pádu `rpmsign` na `ubuntu-latest` (RPM 4.18) a vydání `v0.2.1`. |
+| 2026-12-05 | Verze **`0.2.2`**: přepnutí heredocu pro generování GitHub Pages `index.html` v `scripts/build-linux-repos.sh` na `<<'EOF'` + `sed` náhradu proměnných proti nechtěné bash expanzi `$(curl ...)` a `"$KEY"`. | `scripts/build-linux-repos.sh`, `package.json`, `package-lock.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, `src-tauri/tauri.conf.json`, `src/services/backend.ts`, `README.md` | Oprava generování `index.html` po úspěšném GPG podpisu DNF/APT/Pacman repozitářů a vydání `v0.2.2`. |
 
 </details>
 
