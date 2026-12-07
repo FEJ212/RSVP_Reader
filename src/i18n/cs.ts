@@ -22,6 +22,9 @@ export const cs: TranslationDictionary = {
     filterReading: "Rozečtené",
     filterNew: "Nové",
     filterCompleted: "Dokončené",
+    sectionReading: "Rozečtené",
+    sectionNew: "Nové",
+    sectionCompleted: "Dokončené",
     emptyTitle: "Zatím nebyly nalezeny žádné knihy ani dokumenty",
     emptyDescription:
       "Připojte složku se svými knihami či dokumenty (.epub, .fb2, .md, .txt, .docx, .odt, .html) nebo přidejte jednotlivý soubor.",
@@ -126,6 +129,7 @@ export const cs: TranslationDictionary = {
     sectionReader: "Typografie čtečky",
     sectionRsvp: "Přehrávání RSVP",
     themeLabel: "Vzhled",
+    themeSystem: "Systém",
     themeLight: "Světlý",
     themeDark: "Tmavý",
     languageLabel: "Jazyk",

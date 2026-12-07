@@ -10,8 +10,11 @@
 </p>
 
 <p align="center">
+  <a href="https://fej212.github.io/RSVP_Reader/">
+    <img src="https://img.shields.io/badge/St%C3%A1hnout%20RSVPreader-Windows%20%C2%B7%20Linux%20%C2%B7%20Android-c83e2b?style=for-the-badge" alt="Stáhnout RSVPreader">
+  </a>
   <a href="https://github.com/FEJ212/RSVP_Reader/releases/latest">
-    <img src="https://img.shields.io/badge/St%C3%A1hnout%20nejnov%C4%9Bj%C5%A1%C3%AD%20verzi-GitHub%20Releases-c83e2b?style=for-the-badge" alt="Stáhnout nejnovější verzi">
+    <img src="https://img.shields.io/badge/GitHub%20Releases-v0.3.0-444444?style=for-the-badge" alt="GitHub Releases">
   </a>
   <a href="LICENSE">
     <img src="https://img.shields.io/badge/Licence-GPLv3-2b6cb0?style=for-the-badge" alt="Licence GNU GPLv3">
@@ -22,7 +25,7 @@
 
 ## Stáhnout a nainstalovat
 
-> **Rychlý odkaz:** ➡️ **[Otevřít GitHub Releases (nejnovější verze ke stažení)](https://github.com/FEJ212/RSVP_Reader/releases/latest)**
+> **Interaktivní stránka ke stažení (přepínač Windows / Linux / Android):** ➡️ **[fej212.github.io/RSVP_Reader](https://fej212.github.io/RSVP_Reader/)** · nebo přímo **[GitHub Releases](https://github.com/FEJ212/RSVP_Reader/releases/latest)**
 
 ### Linux přes terminál (s automatickými aktualizacemi)
 
@@ -73,9 +76,9 @@ sudo zypper in -y rsvpreader
   - Kdykoliv skoč od konkrétního slova do **RSVP režimu** (slova se zobrazují na jednom pevném místě se zvýrazněným fixačním písmenem – ORP, takže oči nemusí skákat po řádku).
   - Po návratu z RSVP tě čtečka vrátí **přesně na poslední přečtené slovo** a zvýrazní ho.
 - **Přirozené tempo čtení** – nastavitelná rychlost (WPM), jemný rozjezd po spuštění (ramp-up), delší pauzy u čárek, konců vět, odstavců a dlouhých slov, i automatická pauza při obrázku v textu.
-- **Knihovna s přehledem postupu** – rozlišení knih na *Nové*, *Rozečtené* (s ukazatelem procent) a *Dokončené*. Můžeš si upravit název, autora i vlastní přebal knihy, aniž by se původní `.epub` změnil.
+- **Přehledná knihovna podle stavu čtení** – knihy jsou automaticky rozděleny do vizuálně oddělených sekcí *Rozečtené* (s ukazatelem procent), *Nové* a *Dokončené*. Knihu otevřeš rovnou kliknutím na její přebal; název, autora i vlastní obálku lze upravit bez zásahu do původního souboru.
 - **Snadná synchronizace bez cloudu** – postup čtení a vlastní obálky se ukládají do skryté podsložky `.rsvpreader/` přímo vedle knih. Stačí synchronizovat složku s knihami (např. přes Syncthing, Nextcloud, Google Drive nebo OneDrive) a plynule navážeš na jiném zařízení.
-- **Čistý vzhled a soukromí** – světlý i tmavý režim, nastavení písma a řádkování, angličtina i čeština, 100 % offline provoz bez reklam a bez sledování.
+- **Čistý vzhled, soukromí a připravenost na světové jazyky** – automatický světlý/tmavý režim podle operačního systému (s možností ručního přepnutí), nastavení písma a řádkování, angličtina i čeština (s architekturou připravenou pro všechny latinkové jazyky, korejštinu i další RSVP-friendly písma) a 100 % offline provoz bez reklam a sledování.
 
 ---
 
@@ -171,7 +174,7 @@ Lokální nastavení specifická pro zařízení (cesta/URI k připojenému adre
   - `progress`: `{ spineIndex, wordIndex, charOffset, percentage }`
   - `metadataOverride`: `{ title?, author?, customCoverFile? }`
 - **AppSettings**:
-  - `theme`: `'light' | 'dark'` (výchozí `'light'`)
+  - `theme`: `'system' | 'light' | 'dark'` (výchozí `'system'` — sleduje OS `prefers-color-scheme`)
   - `language`: `'en' | 'cs'` (výchozí `'en'`)
   - `readerViewMode`: `'scroll' | 'paginated'`
   - `startupBehavior`: `'home' | 'resume'`
@@ -181,7 +184,7 @@ Lokální nastavení specifická pro zařízení (cesta/URI k připojenému adre
 </details>
 
 <details>
-<summary><strong>3. Architektonická rozhodnutí (ADR-001 až ADR-011)</strong></summary>
+<summary><strong>3. Architektonická rozhodnutí (ADR-001 až ADR-012)</strong></summary>
 
 | ID | Téma | Stav | Rozhodnutí |
 |---|---|---|---|
@@ -196,6 +199,7 @@ Lokální nastavení specifická pro zařízení (cesta/URI k připojenému adre
 | **ADR-009** | Licence a verzování projektu | **Schváleno** | Projekt je licencován pod **GNU GPLv3 (`GPL-3.0-only`)** (`LICENSE`). Verzování se řídí formátem `X.Y.Z` (`Z` +1 po každé úpravě, `Y` návrh + schválení uživatele, `X` pouze z iniciativy uživatele). |
 | **ADR-010** | Distribuce Linux repozitářů a Android Play Store standard | **Schváleno** | **Linux**: vlastní balíčkovací repozitáře pro **DNF (Fedora/RHEL)**, **APT (Ubuntu/Debian/Mint)**, **Pacman (Arch/Manjaro)** a **Zypper (openSUSE)** publikované automaticky z CI na **GitHub Pages** (`https://fej212.github.io/RSVP_Reader/`) s volitelným GPG podpisem (`LINUX_REPO_GPG_PRIVATE_KEY`) a čistým názvem balíčku `rsvpreader` (`src-tauri/tauri.linux.conf.json`). **Android**: industry-standard **Upload Keystore** (uložený bezpečně lokálně + v GitHub Secrets) pro podepisování `.apk` (GitHub Releases) i **`.aab` (Android App Bundle)** pro budoucí **Google Play App Signing** na Google Play Store. |
 | **ADR-011** | Podpora dalších read-only formátů dokumentů (`0.2.0`) | **Schváleno** | Rozšíření backendu o jednotný modul `src-tauri/src/documents.rs` podporující **`.txt`, `.md`, `.fb2`, `.fb2.zip`, `.docx`, `.odt`, `.html`, `.htm`** vedle `.epub` (přidány čistě Rust knihovny `pulldown-cmark` a `encoding_rs`). Všechny formáty jsou převáděny na sanitizované HTML kapitoly (`LoadedChapter`) se stejnými bezpečnostními limity (Zip Slip / Zip Bomb, `ammonia`, WebP normalizace obrázků) a sdílejí beze zbytku čtečku, TOC, RSVP, SHA-256 knihovnu i Android SAF. |
+| **ADR-012** | QoL `0.3.0`: OS motiv, oddíly knihovny, download hub a vícejazyčný RSVP základ | **Schváleno** | Výchozí motiv přepnut na `'system'` (živá detekce OS `prefers-color-scheme` + ruční přepínač *Systém / Světlý / Tmavý*); knihovna rozdělena do vizuálně oddělených sekcí *Rozečtené → Nové → Dokončené* s otevíráním knihy kliknutím na přebal; GitHub Pages přestavěna na interaktivní download hub s překlikávačem **Windows / Linux / Android**; i18n vrstva převedena na centrální registr `src/i18n/locales.ts` s deep fallbackem na EN a `<select>` výběrem v nastavení + RSVP engine povýšen na Unicode grapheme clustery (`Intl.Segmenter`) a podporu korejštiny (Hangul) a mezinárodní interpunkce. |
 
 </details>
 
@@ -236,12 +240,15 @@ docker compose --profile android run --rm android bash -c "cd /app && npx tauri 
 6. **Fáze 5** – Android SAF integrace, lokální buildy (Linux `.AppImage`/`.rpm`, Android `.apk`) a GitHub Actions CI/CD pro Windows, Linux a Android Releases.
 
 ### Aktuální stav a další kroky
-- **Aktuální verze**: **`0.2.2`** (licence **GNU GPLv3**).
-- **Stav**: Vydána verze `0.2.2` s plnou podporou 9 formátů (`.epub`, `.txt`, `.md`, `.fb2`, `.fb2.zip`, `.docx`, `.odt`, `.html`, `.htm`) a opraveným generováním `index.html` v `scripts/build-linux-repos.sh` (quoted heredoc `<<'EOF'`).
+- **Aktuální verze**: **`0.3.0`** (licence **GNU GPLv3**).
+- **Stav**: Vydán QoL update `0.3.0` — klikací přebaly knih, vizuálně oddělené sekce knihovny (*Rozečtené → Nové → Dokončené*), automatický světlý/tmavý motiv podle OS (`system`), interaktivní download hub s překlikávačem Windows/Linux/Android na GitHub Pages a škálovatelná příprava i18n + RSVP enginu pro všechny latinkové jazyky, korejštinu (Hangul), cyrilici a řečtinu.
+- **Jak přidat nový jazyk rozhraní**:
+  1. Vytvoř `src/i18n/<code>.ts` s překladem (`TranslationDictionary` nebo `PartialTranslationDictionary` — chybějící klíče bezpečně spadnou na angličtinu).
+  2. Zaregistruj slovník v `dictionaries` v `src/i18n/index.tsx` a přepni `status: "active"` v `src/i18n/locales.ts`.
+  3. Ověř paritu klíčů pomocí `npm test` (`src/i18n/i18n.test.ts`).
 - **Další kroky**:
-  1. Otestovat instalaci/upgrade přes `sudo dnf install -y rsvpreader` / `sudo dnf upgrade` na Fedoře a aktualizaci podepsaného `.apk` na Androidu.
-  2. Otestovat čtení a RSVP v nových formátech (`.txt`, `.md`, `.fb2`, `.fb2.zip`, `.docx`, `.odt`, `.html`).
-  3. Do budoucna nahrát podepsané `.aab` na Google Play Console (Play App Signing).
+  1. Postupně přidávat překlady plánovaných jazyků (SK, DE, PL, ES, FR, KO…) do `src/i18n/`.
+  2. Do budoucna nahrát podepsané `.aab` na Google Play Console (Play App Signing).
 
 </details>
 
@@ -274,6 +281,7 @@ docker compose --profile android run --rm android bash -c "cd /app && npx tauri 
 | 2026-12-05 | Verze **`0.2.0`**: přidána podpora 8 nových read-only formátů (**`.txt`, `.md`, `.fb2`, `.fb2.zip`, `.docx`, `.odt`, `.html`, `.htm`**) v novém modulu `src-tauri/src/documents.rs` (přidány `pulldown-cmark` a `encoding_rs`), napojeno na Desktop FS (`library.rs`) i Android SAF (`android_library.rs`), doplněn formátový štítek na kartách knihovny (`LibraryView.tsx`, `theme.css`), rozšířeny file pickery, EN/CZ překlady i Linux `.desktop` MIME typy a přidány unit testy pro každý formát vč. XSS a Zip Slip ochrany. | `package.json`, `package-lock.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, `src-tauri/tauri.conf.json`, `src-tauri/linux/rsvpreader.desktop.hbs`, `src-tauri/src/{documents,epub,lib,library,android_library}.rs`, `src/services/backend.ts`, `src/components/LibraryView.tsx`, `src/styles/theme.css`, `src/i18n/{en,cs}.ts`, `scripts/install-linux-desktop-entry.sh`, `README.md` | Schválená funkční expanze na více dokumentových formátů a povýšení minor verze na `0.2.0` (ADR-011). |
 | 2026-12-05 | Verze **`0.2.1`**: oprava GPG podepisování `.rpm` balíčků v `scripts/build-linux-repos.sh` použitím oficiálních RPM 4.18+ maker `%__gpg /usr/bin/gpg`, `%_gpg_digest_algo sha256` a `%_gpg_sign_cmd_extra_args` namísto přepisování `%__gpg_sign_cmd` (ověřeno v kontejneru `ubuntu:24.04`). | `scripts/build-linux-repos.sh`, `package.json`, `package-lock.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, `src-tauri/tauri.conf.json`, `src/services/backend.ts`, `README.md` | Oprava pádu `rpmsign` na `ubuntu-latest` (RPM 4.18) a vydání `v0.2.1`. |
 | 2026-12-05 | Verze **`0.2.2`**: přepnutí heredocu pro generování GitHub Pages `index.html` v `scripts/build-linux-repos.sh` na `<<'EOF'` + `sed` náhradu proměnných proti nechtěné bash expanzi `$(curl ...)` a `"$KEY"`. | `scripts/build-linux-repos.sh`, `package.json`, `package-lock.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, `src-tauri/tauri.conf.json`, `src/services/backend.ts`, `README.md` | Oprava generování `index.html` po úspěšném GPG podpisu DNF/APT/Pacman repozitářů a vydání `v0.2.2`. |
+| 2026-12-07 | Verze **`0.3.0`** (QoL update): kliknutí na přebal knihy ji rovnou otevře (`LibraryView.tsx`, `theme.css`); knihovna rozdělena do vizuálně oddělených sekcí *Rozečtené → Nové → Dokončené* s vodorovnou čarou (`libraryFilters.ts`, `LibraryView.tsx`); výchozí vzhled změněn na `'system'` se živou detekcí OS motivu `prefers-color-scheme` (`types.ts`, `state.rs`, `App.tsx`); GitHub Pages `index.html` přestavěna na interaktivní download hub s překlikávačem **Windows / Linux / Android** + sbalitelné platformy v GitHub Release poznámkách (`build-linux-repos.sh`, `release.yml`); připravena škálovatelná i18n architektura (`src/i18n/locales.ts`, `<select>` výběr jazyka, deep fallback na EN) a RSVP engine povýšen na Unicode grapheme clustery (`Intl.Segmenter`), korejštinu (Hangul) a mezinárodní interpunkci (`rsvpEngine.ts`). | `package.json`, `package-lock.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, `src-tauri/tauri.conf.json`, `src-tauri/src/state.rs`, `src/services/backend.ts`, `src/domain/{types,types.test,libraryFilters,libraryFilters.test,rsvpEngine,rsvpEngine.test}.ts`, `src/i18n/{locales,index,en,cs,i18n.test}.ts(x)`, `src/components/LibraryView.tsx`, `src/App.tsx`, `src/styles/theme.css`, `scripts/build-linux-repos.sh`, `.github/workflows/release.yml`, `README.md` | QoL vylepšení UX knihovny, motivu podle OS, download rozcestníku a přípravy vícejazyčnosti (ADR-012). |
 
 </details>
 

@@ -7,7 +7,11 @@ import {
   RefreshCw,
   Search,
 } from "lucide-react";
-import { countBooksByStatus, filterBooks } from "../domain/libraryFilters";
+import {
+  countBooksByStatus,
+  filterBooks,
+  groupBooksByStatus,
+} from "../domain/libraryFilters";
 import type {
   BookFilter,
   BookStatus,
@@ -82,6 +86,17 @@ export function LibraryView({
     () => filterBooks(books, filter, query),
     [books, filter, query]
   );
+
+  const groupedSections = useMemo(
+    () => groupBooksByStatus(visibleBooks),
+    [visibleBooks]
+  );
+
+  const sectionLabel = (status: BookStatus) => {
+    if (status === "reading") return t.library.sectionReading;
+    if (status === "completed") return t.library.sectionCompleted;
+    return t.library.sectionNew;
+  };
 
   const editingBook = useMemo(
     () => books.find((b) => b.sha256 === editingSha) ?? null,
@@ -250,87 +265,134 @@ export function LibraryView({
           <p className="muted">{t.library.noMatches}</p>
         </section>
       ) : (
-        <div className="book-grid">
-          {visibleBooks.map((book) => (
-            <article key={book.sha256} className="book-card">
-              <div className="book-cover">
-                {book.coverDataUrl ? (
-                  <img src={book.coverDataUrl} alt={book.title} loading="lazy" />
-                ) : (
-                  <div className="cover-fallback">
-                    <span className="cover-fallback-title">{book.title}</span>
-                    <span className="cover-fallback-badge">
-                      {t.library.noCoverBadge}
-                    </span>
-                  </div>
-                )}
-                <span className={`status-badge status-${book.status}`}>
-                  {statusLabel(book.status)}
-                </span>
-                <span className="format-badge">
-                  {getBookFormatBadge(book.relativePath)}
-                </span>
-              </div>
-
-              <div className="book-info">
-                <div className="book-title-row">
-                  <h2 className="book-title" title={book.title}>
-                    {book.title}
+        <div className="library-sections">
+          {groupedSections.map((group, groupIdx) => (
+            <div key={group.status} className="library-section-wrapper">
+              {groupIdx > 0 && (
+                <hr className="library-section-divider" aria-hidden="true" />
+              )}
+              <section
+                className="library-section"
+                aria-labelledby={`library-section-${group.status}`}
+              >
+                <div className="library-section-header">
+                  <span
+                    className={`library-section-dot status-dot-${group.status}`}
+                    aria-hidden="true"
+                  />
+                  <h2
+                    id={`library-section-${group.status}`}
+                    className="library-section-title"
+                  >
+                    {sectionLabel(group.status)}
                   </h2>
-                  {(book.hasCustomTitle ||
-                    book.hasCustomAuthor ||
-                    book.hasCustomCover) && (
-                    <span className="custom-tag">{t.library.customBadge}</span>
-                  )}
+                  <span className="library-section-count">
+                    {group.books.length}
+                  </span>
                 </div>
-                <p className="book-author" title={book.author}>
-                  {book.author}
-                </p>
-                <p className="muted tiny">
-                  {book.totalWords.toLocaleString()} {t.library.wordsLabel}
-                </p>
 
-                {book.status === "reading" && (
-                  <div className="progress-block">
-                    <div
-                      className="progress-track"
-                      role="progressbar"
-                      aria-valuenow={Math.round(book.percentage)}
-                      aria-valuemin={0}
-                      aria-valuemax={100}
-                    >
-                      <div
-                        className="progress-fill"
-                        style={{ width: `${Math.min(100, book.percentage)}%` }}
-                      />
-                    </div>
-                    <span className="progress-label">
-                      {Math.round(book.percentage)}%
-                    </span>
-                  </div>
-                )}
+                <div className="book-grid">
+                  {group.books.map((book) => (
+                    <article key={book.sha256} className="book-card">
+                      <button
+                        type="button"
+                        className="book-cover book-cover-trigger"
+                        onClick={() => onOpenBook(book)}
+                        aria-label={`${primaryActionLabel(book.status)}: ${book.title}`}
+                        title={`${primaryActionLabel(book.status)}: ${book.title}`}
+                      >
+                        {book.coverDataUrl ? (
+                          <img
+                            src={book.coverDataUrl}
+                            alt={book.title}
+                            loading="lazy"
+                          />
+                        ) : (
+                          <div className="cover-fallback">
+                            <span className="cover-fallback-title">
+                              {book.title}
+                            </span>
+                            <span className="cover-fallback-badge">
+                              {t.library.noCoverBadge}
+                            </span>
+                          </div>
+                        )}
+                        <span className={`status-badge status-${book.status}`}>
+                          {statusLabel(book.status)}
+                        </span>
+                        <span className="format-badge">
+                          {getBookFormatBadge(book.relativePath)}
+                        </span>
+                      </button>
 
-                <div className="book-actions">
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    onClick={() => onOpenBook(book)}
-                  >
-                    <BookOpen size={14} />
-                    {primaryActionLabel(book.status)}
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-ghost btn-sm"
-                    onClick={() => setEditingSha(book.sha256)}
-                    aria-label={t.library.editMetadata}
-                    title={t.library.editMetadata}
-                  >
-                    <Pencil size={14} />
-                  </button>
+                      <div className="book-info">
+                        <div className="book-title-row">
+                          <h3 className="book-title" title={book.title}>
+                            {book.title}
+                          </h3>
+                          {(book.hasCustomTitle ||
+                            book.hasCustomAuthor ||
+                            book.hasCustomCover) && (
+                            <span className="custom-tag">
+                              {t.library.customBadge}
+                            </span>
+                          )}
+                        </div>
+                        <p className="book-author" title={book.author}>
+                          {book.author}
+                        </p>
+                        <p className="muted tiny">
+                          {book.totalWords.toLocaleString()}{" "}
+                          {t.library.wordsLabel}
+                        </p>
+
+                        {book.status === "reading" && (
+                          <div className="progress-block">
+                            <div
+                              className="progress-track"
+                              role="progressbar"
+                              aria-valuenow={Math.round(book.percentage)}
+                              aria-valuemin={0}
+                              aria-valuemax={100}
+                            >
+                              <div
+                                className="progress-fill"
+                                style={{
+                                  width: `${Math.min(100, book.percentage)}%`,
+                                }}
+                              />
+                            </div>
+                            <span className="progress-label">
+                              {Math.round(book.percentage)}%
+                            </span>
+                          </div>
+                        )}
+
+                        <div className="book-actions">
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            onClick={() => onOpenBook(book)}
+                          >
+                            <BookOpen size={14} />
+                            {primaryActionLabel(book.status)}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-ghost btn-sm"
+                            onClick={() => setEditingSha(book.sha256)}
+                            aria-label={t.library.editMetadata}
+                            title={t.library.editMetadata}
+                          >
+                            <Pencil size={14} />
+                          </button>
+                        </div>
+                      </div>
+                    </article>
+                  ))}
                 </div>
-              </div>
-            </article>
+              </section>
+            </div>
           ))}
         </div>
       )}

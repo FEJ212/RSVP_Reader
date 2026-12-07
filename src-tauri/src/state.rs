@@ -101,7 +101,7 @@ pub struct AppSettings {
 impl Default for AppSettings {
     fn default() -> Self {
         Self {
-            theme: "light".to_string(),
+            theme: "system".to_string(),
             language: "en".to_string(),
             startup_behavior: "home".to_string(),
             rsvp: RsvpSettings {
@@ -357,7 +357,7 @@ mod tests {
             entry.metadata_override.as_ref().unwrap().title.as_deref(),
             Some("Custom Title")
         );
-        assert_eq!(reloaded.settings.theme, "light");
+        assert_eq!(reloaded.settings.theme, "system");
         assert_eq!(reloaded.settings.language, "en");
     }
 

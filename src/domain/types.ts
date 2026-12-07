@@ -2,9 +2,11 @@ export type BookStatus = "new" | "reading" | "completed";
 
 export type BookFilter = "all" | BookStatus;
 
-export type AppTheme = "light" | "dark";
+export type AppTheme = "system" | "light" | "dark";
 
-export type AppLanguage = "en" | "cs";
+export type BuiltinLanguage = "en" | "cs";
+
+export type AppLanguage = BuiltinLanguage | (string & {});
 
 export type ReaderViewMode = "scroll" | "paginated";
 
@@ -120,7 +122,7 @@ export interface AppSettings {
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
-  theme: "light",
+  theme: "system",
   language: "en",
   startupBehavior: "home",
   rsvp: {

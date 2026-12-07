@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { countBooksByStatus, filterBooks, sortBooks } from "./libraryFilters";
+import {
+  countBooksByStatus,
+  filterBooks,
+  groupBooksByStatus,
+  sortBooks,
+} from "./libraryFilters";
 import type { LibraryBookView } from "./types";
 
 function makeBook(overrides: Partial<LibraryBookView>): LibraryBookView {
@@ -51,5 +56,19 @@ describe("libraryFilters", () => {
   it("sorts reading first, then new, then completed", () => {
     const sorted = sortBooks(books);
     expect(sorted.map((b) => b.status)).toEqual(["reading", "new", "completed"]);
+  });
+
+  it("groups books into reading, new, and completed sections omitting empty ones", () => {
+    const groups = groupBooksByStatus(books);
+    expect(groups.map((g) => g.status)).toEqual(["reading", "new", "completed"]);
+    expect(groups[0]?.books[0]?.title).toBe("Dune");
+
+    const onlyReadingAndCompleted = groupBooksByStatus(
+      books.filter((b) => b.status !== "new")
+    );
+    expect(onlyReadingAndCompleted.map((g) => g.status)).toEqual([
+      "reading",
+      "completed",
+    ]);
   });
 });

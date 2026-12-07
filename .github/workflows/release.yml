@@ -399,38 +399,60 @@ jobs:
       - name: Prepare release install notes
         run: |
           cat > release-notes.md <<'EOF'
-          ## Rychlá instalace na Linuxu (automatické aktualizace)
+          ## Stažení podle platformy (interaktivní rozcestník)
 
-          ### Fedora / RHEL / Rocky / Alma / Nobara (`dnf`)
+          ➡️ **[Otevřít stránku pro stažení s přepínačem Windows / Linux / Android](https://fej212.github.io/RSVP_Reader/)**
+          *(Rychlé odkazy: [Windows](https://fej212.github.io/RSVP_Reader/#windows) · [Linux](https://fej212.github.io/RSVP_Reader/#linux) · [Android](https://fej212.github.io/RSVP_Reader/#android))*
+
+          <details open>
+          <summary><strong>🪟 Windows (x64)</strong></summary>
+
+          - **Doporučeno:** stáhni a spusť **`RSVPreader_*_x64_en-US.msi`** ze sekce *Assets* níže *(méně falešných blokací v Defenderu než u `.exe`)*.
+          - Alternativa: **`RSVPreader_*_x64-setup.exe`**.
+          - *(Pokud Windows SmartScreen zobrazí varování u nové nepodepsané aplikace, klikni na **Další informace → Přesto spustit**.)*
+
+          </details>
+
+          <details>
+          <summary><strong>🐧 Linux (DNF · APT · Pacman · Zypper · AppImage)</strong></summary>
+
+          #### Fedora / RHEL / Rocky / Alma / Nobara (`dnf`)
           ```bash
           sudo curl -fsSL https://fej212.github.io/RSVP_Reader/rpm/rsvpreader.repo -o /etc/yum.repos.d/rsvpreader.repo
           sudo dnf install -y rsvpreader
           ```
 
-          ### Ubuntu / Debian / Linux Mint / Pop!_OS (`apt`)
+          #### Ubuntu / Debian / Linux Mint / Pop!_OS (`apt`)
           ```bash
           (KEY=$(curl -fsSL https://fej212.github.io/RSVP_Reader/gpg.key 2>/dev/null) && printf '%s\n' "$KEY" | sudo gpg --yes --dearmor -o /usr/share/keyrings/rsvpreader.gpg || true) && sudo curl -fsSL https://fej212.github.io/RSVP_Reader/apt/rsvpreader.list -o /etc/apt/sources.list.d/rsvpreader.list
           sudo apt update && sudo apt install -y rsvpreader
           ```
 
-          ### Arch Linux / Manjaro / EndeavourOS / CachyOS (`pacman`)
+          #### Arch Linux / Manjaro / EndeavourOS / CachyOS (`pacman`)
           ```bash
           printf '\n[rsvpreader]\nSigLevel = Optional TrustAll\nServer = https://fej212.github.io/RSVP_Reader/arch/$arch\n' | sudo tee -a /etc/pacman.conf >/dev/null
           sudo pacman -Sy rsvpreader
           ```
 
-          ### openSUSE (`zypper`)
+          #### openSUSE (`zypper`)
           ```bash
           sudo zypper ar -f https://fej212.github.io/RSVP_Reader/rpm rsvpreader
           sudo zypper in -y rsvpreader
           ```
 
-          ---
+          - Univerzální přenosný soubor: **`rsvpreader_*_amd64.AppImage`** (v *Assets* níže).
 
-          ### Přímé instalátory (Windows / Android / AppImage)
-          - **Windows**: `RSVPreader_*_x64_en-US.msi` *(doporučeno — méně falešných blokací v Defenderu)* nebo `RSVPreader_*_x64-setup.exe`
-          - **Android**: `RSVPreader_*_arm64.apk` *(podepsaný Play Store `.aab` je uložen jako artifact běhu GitHub Actions)*
-          - **Linux univerzální**: `rsvpreader_*_amd64.AppImage`
+          </details>
+
+          <details>
+          <summary><strong>🤖 Android (arm64)</strong></summary>
+
+          - Stáhni **`RSVPreader_*_arm64.apk`** ze sekce *Assets* níže a otevři ho v telefonu.
+          - Podepsaný balíček pro Google Play Console (`.aab`) je uložen jako artifact běhu GitHub Actions (`android-play-store-aab`).
+
+          </details>
+
+          ---
 
           Licence: **GNU GPLv3 (`GPL-3.0-only`)**.
           EOF

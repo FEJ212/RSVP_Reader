@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_SETTINGS } from "./types";
 
 describe("DEFAULT_SETTINGS", () => {
-  it("uses light theme and English language by default", () => {
-    expect(DEFAULT_SETTINGS.theme).toBe("light");
+  it("uses system OS theme and English language by default", () => {
+    expect(DEFAULT_SETTINGS.theme).toBe("system");
     expect(DEFAULT_SETTINGS.language).toBe("en");
   });
 

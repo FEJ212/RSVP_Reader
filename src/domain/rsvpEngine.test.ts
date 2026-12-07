@@ -54,6 +54,43 @@ describe("rsvpEngine ORP calculation", () => {
     expect(parts.after).toBe("čka“");
     expect(computeOrpIndex("„čtečka“")).toBe(3);
   });
+
+  it("keeps NFD combining diacritics intact across Latin languages (e.g. Czech, Vietnamese, Spanish)", () => {
+    // NFD "c\u030Ctec\u030Cka" = 6 user-perceived graphemes -> pivot is 'e' at grapheme index 2
+    const nfdWord = "c\u030Ctec\u030Cka";
+    const parts = splitWordForOrp(nfdWord);
+    expect(parts.pivot).toBe("e");
+    expect(parts.before).toBe("c\u030Ct");
+    expect(parts.after).toBe("c\u030Cka");
+
+    // Spanish inverted punctuation keeps ORP on the letter
+    const spanish = splitWordForOrp("¿Hola?");
+    expect(spanish.before).toBe("¿H");
+    expect(spanish.pivot).toBe("o");
+    expect(spanish.after).toBe("la?");
+  });
+
+  it("computes tailored ORP and timing for Korean Hangul eojeol words", () => {
+    // 5 Hangul syllables -> Hangul ORP index 2 ('하')
+    const korean = splitWordForOrp("안녕하세요");
+    expect(korean.before).toBe("안녕");
+    expect(korean.pivot).toBe("하");
+    expect(korean.after).toBe("세요");
+
+    const settings = { ...DEFAULT_SETTINGS.rsvp, wpm: 300, rampUpEnabled: false };
+    const plainKo = computeWordDelayMs(
+      { text: "한국어", paragraphBreakAfter: false },
+      settings,
+      10
+    );
+    const sentenceKo = computeWordDelayMs(
+      { text: "독서합니다。", paragraphBreakAfter: false },
+      settings,
+      10
+    );
+    expect(plainKo).toBeGreaterThan(200);
+    expect(sentenceKo).toBeGreaterThan(plainKo);
+  });
 });
 
 describe("rsvpEngine adaptive timing", () => {

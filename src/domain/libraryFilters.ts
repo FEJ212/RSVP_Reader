@@ -42,6 +42,36 @@ export function filterBooks(
   });
 }
 
+export interface LibraryStatusGroup {
+  status: BookStatus;
+  books: LibraryBookView[];
+}
+
+export const LIBRARY_SECTION_ORDER: readonly BookStatus[] = [
+  "reading",
+  "new",
+  "completed",
+];
+
+export function groupBooksByStatus(
+  books: LibraryBookView[]
+): LibraryStatusGroup[] {
+  const buckets: Record<BookStatus, LibraryBookView[]> = {
+    reading: [],
+    new: [],
+    completed: [],
+  };
+  for (const book of books) {
+    buckets[book.status].push(book);
+  }
+  return LIBRARY_SECTION_ORDER.filter((status) => buckets[status].length > 0).map(
+    (status) => ({
+      status,
+      books: buckets[status],
+    })
+  );
+}
+
 export function sortBooks(books: LibraryBookView[]): LibraryBookView[] {
   const rank: Record<BookStatus, number> = {
     reading: 0,

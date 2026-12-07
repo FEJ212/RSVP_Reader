@@ -129,7 +129,7 @@ function AppContent({
   onExitRsvpToReader: (lastAnchor: WordAnchor) => void;
   onPickWordFromRsvp: () => void;
 }) {
-  const { t, language, setLanguage } = useI18n();
+  const { t, resolvedLanguage, activeLocales, setLanguage } = useI18n();
 
   const setTheme = (theme: AppTheme) =>
     onUpdateSettings({ ...settings, theme });
@@ -262,6 +262,13 @@ function AppContent({
                 <div className="segmented">
                   <button
                     type="button"
+                    className={settings.theme === "system" ? "active" : ""}
+                    onClick={() => setTheme("system")}
+                  >
+                    {t.settings.themeSystem}
+                  </button>
+                  <button
+                    type="button"
                     className={settings.theme === "light" ? "active" : ""}
                     onClick={() => setTheme("light")}
                   >
@@ -278,23 +285,19 @@ function AppContent({
               </div>
 
               <div className="setting-row">
-                <label>{t.settings.languageLabel}</label>
-                <div className="segmented">
-                  <button
-                    type="button"
-                    className={language === "en" ? "active" : ""}
-                    onClick={() => setLanguage("en")}
-                  >
-                    English
-                  </button>
-                  <button
-                    type="button"
-                    className={language === "cs" ? "active" : ""}
-                    onClick={() => setLanguage("cs")}
-                  >
-                    Čeština
-                  </button>
-                </div>
+                <label htmlFor="language-select">{t.settings.languageLabel}</label>
+                <select
+                  id="language-select"
+                  className="setting-select"
+                  value={resolvedLanguage}
+                  onChange={(e) => setLanguage(e.target.value as AppLanguage)}
+                >
+                  {activeLocales.map((locale) => (
+                    <option key={locale.code} value={locale.code}>
+                      {locale.nativeName} ({locale.code.toUpperCase()})
+                    </option>
+                  ))}
+                </select>
               </div>
 
               <div className="setting-row">
@@ -664,8 +667,45 @@ export function App() {
   const rescanNoticeTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    document.documentElement.setAttribute("data-theme", settings.theme);
+    const resolveEffectiveTheme = (pref: AppTheme): "light" | "dark" => {
+      if (pref === "light" || pref === "dark") return pref;
+      if (
+        typeof window !== "undefined" &&
+        typeof window.matchMedia === "function"
+      ) {
+        return window.matchMedia("(prefers-color-scheme: dark)").matches
+          ? "dark"
+          : "light";
+      }
+      return "light";
+    };
+
+    const applyTheme = () => {
+      document.documentElement.setAttribute(
+        "data-theme",
+        resolveEffectiveTheme(settings.theme)
+      );
+    };
+
+    applyTheme();
     document.documentElement.setAttribute("lang", settings.language);
+
+    if (
+      settings.theme !== "system" ||
+      typeof window === "undefined" ||
+      typeof window.matchMedia !== "function"
+    ) {
+      return;
+    }
+
+    const mediaQuery = window.matchMedia("(prefers-color-scheme: dark)");
+    const handleMediaChange = () => applyTheme();
+    if (typeof mediaQuery.addEventListener === "function") {
+      mediaQuery.addEventListener("change", handleMediaChange);
+      return () => mediaQuery.removeEventListener("change", handleMediaChange);
+    }
+    mediaQuery.addListener(handleMediaChange);
+    return () => mediaQuery.removeListener(handleMediaChange);
   }, [settings.theme, settings.language]);
 
   useEffect(() => {

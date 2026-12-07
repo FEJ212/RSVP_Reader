@@ -20,6 +20,9 @@ export const en = {
     filterReading: "Reading",
     filterNew: "New",
     filterCompleted: "Completed",
+    sectionReading: "Currently reading",
+    sectionNew: "New",
+    sectionCompleted: "Completed",
     emptyTitle: "No books or documents found yet",
     emptyDescription:
       "Connect a folder containing your books or documents (.epub, .fb2, .md, .txt, .docx, .odt, .html) or add an individual file to start reading.",
@@ -124,6 +127,7 @@ export const en = {
     sectionReader: "Reader typography",
     sectionRsvp: "RSVP playback",
     themeLabel: "Theme",
+    themeSystem: "System",
     themeLight: "Light",
     themeDark: "Dark",
     languageLabel: "Language",
